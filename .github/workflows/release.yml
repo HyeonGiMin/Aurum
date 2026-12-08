@@ -109,11 +109,18 @@ jobs:
       # --noInst: .pkg 설치본을 만들지 않는다. 맥은 Aurum.app 하나로만 배포한다 —
       # 업데이터(UpdateMac)까지 번들 안에 있어서 지우려면 앱만 휴지통에 넣으면 된다.
       # (설치본은 설치 위치를 고를 수 있는 대신 시스템에 수신 기록을 남긴다.)
+      #
+      # --signAppIdentity -: .app 번들을 ad-hoc 으로 서명한다. 이게 없으면 dotnet 이
+      # 실행파일(apphost)에만 붙여 둔 서명이 번들째로는 깨진 것으로 보여서
+      # (Contents/_CodeSignature/CodeResources 가 없는데 서명은 있다고 하므로)
+      # 다운로드한 앱이 "손상되었기 때문에 열 수 없습니다" 로 아예 막힌다.
+      # nupkg 안의 .app 도 같이 서명되므로 자동 업데이트로 받은 앱도 멀쩡하다.
+      # (Developer ID 인증서가 생기면 - 대신 그 인증서 이름을 넣고 --notaryProfile 을 더한다.)
       - name: Pack
         run: >
           vpk pack -u Aurum -v ${{ steps.ver.outputs.version }} -p publish -e Aurum
           --packTitle Aurum --packAuthors "HyeonGi Min"
-          --icon icon.icns --noInst
+          --icon icon.icns --noInst --signAppIdentity -
           -c osx-arm64 -o releases
 
       # 맥 배포는 DMG 하나로 한다 — 열면 Aurum.app 과 Applications 바로가기가 나란히 떠서
@@ -128,6 +135,9 @@ jobs:
           zip=$(ls releases/*Portable.zip)
           # unzip 대신 ditto — 맥 확장 속성·심볼릭 링크를 그대로 살린다
           ditto -x -k "$zip" "$stage"
+          # 서명이 깨진 채로 배포되면 받는 쪽에서 "손상되었기 때문에 열 수 없습니다" 가
+          # 뜨므로, 그런 빌드는 올리지 말고 여기서 멈춘다.
+          codesign --verify --deep --strict "$stage/Aurum.app"
           ln -s /Applications "$stage/Applications"
           mkdir -p dmg
           hdiutil create -volname Aurum -srcfolder "$stage" -ov -format UDZO \
