@@ -98,6 +98,7 @@
         <MenuItem Name="ExplorerMenuItem" Header="Database Explorer (왼쪽 스키마 트리)"
                   InputGesture="Alt+1" Click="OnMenuToggleExplorer"/>
         <MenuItem Name="BrowserMenuItem" Header="Object Browser" InputGesture="F8" Click="OnMenuToggleBrowser"/>
+        <MenuItem Name="AskMenuItem" Header="Ask Claude (자연어로 묻기)" InputGesture="Alt+2" Click="OnMenuToggleAsk"/>
         <MenuItem Header="Toggle DataGrid/Text/Log View" InputGesture="F12" Click="OnMenuCycleResultView"/>
         <Separator/>
         <MenuItem Name="ThemeMenuItem" Header="Dark Mode" Click="OnMenuToggleTheme"/>
@@ -322,6 +323,11 @@
           </Canvas></Viewbox>
         </Button>
 
+        <Button Name="AskToggleButton" Classes="tool" Click="OnMenuToggleAsk"
+                ToolTip.Tip="Ask Claude — 자연어로 묻기 (Alt+2)">
+          <TextBlock Text="✦" FontSize="15" Foreground="#D97757" VerticalAlignment="Center"/>
+        </Button>
+
         <Button Name="ConnectButton" Classes="tool" Click="OnMenuConnect" ToolTip.Tip="Logon… (Ctrl+L)">
           <Viewbox Width="17" Height="17"><Canvas Width="24" Height="24">
             <Path Data="{StaticResource IconPlugBody}" Fill="{DynamicResource PlugBlueBrush}"/>
@@ -382,7 +388,7 @@
 
     <!-- 본문: 쿼리 탭(탭줄 오른쪽 ✕) | 오른쪽 스키마 패널 -->
     <!-- Golden 6 기본: 브라우저 패널 없음. View > Object Browser 로 토글 -->
-    <Grid Name="MainGrid" ColumnDefinitions="0,0,*,0,0">
+    <Grid Name="MainGrid" ColumnDefinitions="0,0,*,0,0,0,0">
 
       <!-- DataGrip 의 Database Explorer 대응. Golden 에는 없던 것 —
            스키마 → 테이블/컬렉션 트리를 띄워두고 걸어다니기 위한 패널.
@@ -593,6 +599,441 @@
           </Grid>
 
         </Grid>
+      </Border>
+
+      <!-- Ask 패널: 자연어로 묻기 (MainWindow.Ask.cs). Object Browser 오른쪽 -->
+      <GridSplitter Name="AskSplitter" Grid.Column="5" IsVisible="False"
+                    Background="{DynamicResource ChromeBorderBrush}" ResizeDirection="Columns"/>
+
+      <Border Name="AskPanel" Grid.Column="6" IsVisible="False"
+              Background="{DynamicResource ContentBgBrush}"
+              BorderBrush="{DynamicResource ChromeBorderBrush}" BorderThickness="1,0,0,0">
+        <Border.Styles>
+          <!-- 머리의 버튼 (새 대화·닫기) -->
+          <Style Selector="Button.askIcon">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Padding" Value="8,4"/>
+            <Setter Property="CornerRadius" Value="6"/>
+            <Setter Property="FontSize" Value="11.5"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}"/>
+          </Style>
+          <Style Selector="Button.askIcon:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource ChromeBgBrush}"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+          </Style>
+          <Style Selector="Button.askIcon:disabled /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Opacity" Value="0.45"/>
+          </Style>
+
+          <!-- 탭 (SQL 작성 · 데이터 질문) — 고른 탭은 강조색 밑줄 -->
+          <Style Selector="Button.askTab">
+            <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}"/>
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Template">
+              <ControlTemplate>
+                <Border Background="Transparent" Padding="2,6,2,0">
+                  <StackPanel Spacing="7">
+                    <ContentPresenter Name="Label" Content="{TemplateBinding Content}"
+                                      Foreground="{TemplateBinding Foreground}"
+                                      FontSize="{TemplateBinding FontSize}"
+                                      FontWeight="{TemplateBinding FontWeight}"
+                                      HorizontalAlignment="Center"/>
+                    <Border Name="Underline" Height="2" CornerRadius="1,1,0,0" Background="Transparent"/>
+                  </StackPanel>
+                </Border>
+              </ControlTemplate>
+            </Setter>
+          </Style>
+          <Style Selector="Button.askTab:pointerover">
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+          </Style>
+          <Style Selector="Button.askTab.selected">
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+          </Style>
+          <Style Selector="Button.askTab.selected /template/ Border#Underline">
+            <Setter Property="Background" Value="#D97757"/>
+          </Style>
+          <!-- 답하는 중인 탭의 점 -->
+          <Style Selector="Ellipse.askBusyDot">
+            <Setter Property="Width" Value="6"/>
+            <Setter Property="Height" Value="6"/>
+            <Setter Property="Fill" Value="#D97757"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+          </Style>
+          <Style Selector="Ellipse.askBusyDot.on">
+            <Style.Animations>
+              <Animation Duration="0:0:1.1" IterationCount="Infinite">
+                <KeyFrame Cue="0%"><Setter Property="Opacity" Value="1"/></KeyFrame>
+                <KeyFrame Cue="50%"><Setter Property="Opacity" Value="0.3"/></KeyFrame>
+                <KeyFrame Cue="100%"><Setter Property="Opacity" Value="1"/></KeyFrame>
+              </Animation>
+            </Style.Animations>
+          </Style>
+
+          <!-- 결과 값 공유 스위치 -->
+          <Style Selector="ToggleButton.askSwitch">
+            <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}"/>
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+              <ControlTemplate>
+                <Border Background="Transparent" Padding="2,4">
+                  <StackPanel Orientation="Horizontal" Spacing="7">
+                    <Border Name="Track" Width="26" Height="15" CornerRadius="7.5" VerticalAlignment="Center"
+                            Background="{DynamicResource SeparatorBrush}">
+                      <Border Name="Knob" Width="11" Height="11" CornerRadius="5.5" Background="White"
+                              HorizontalAlignment="Left" Margin="2,0"/>
+                    </Border>
+                    <ContentPresenter Name="Label" Content="{TemplateBinding Content}"
+                                      Foreground="{TemplateBinding Foreground}"
+                                      FontSize="{TemplateBinding FontSize}" VerticalAlignment="Center"/>
+                  </StackPanel>
+                </Border>
+              </ControlTemplate>
+            </Setter>
+          </Style>
+          <Style Selector="ToggleButton.askSwitch:checked">
+            <Setter Property="Foreground" Value="{DynamicResource AskAccentTextBrush}"/>
+          </Style>
+          <Style Selector="ToggleButton.askSwitch:checked /template/ Border#Track">
+            <Setter Property="Background" Value="#D97757"/>
+          </Style>
+          <Style Selector="ToggleButton.askSwitch:checked /template/ Border#Knob">
+            <Setter Property="HorizontalAlignment" Value="Right"/>
+          </Style>
+          <Style Selector="ToggleButton.askSwitch:disabled">
+            <Setter Property="Opacity" Value="0.55"/>
+          </Style>
+
+          <!-- 입력 상자 -->
+          <Style Selector="Border.askInputBox">
+            <Setter Property="CornerRadius" Value="14"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource ChromeBorderBrush}"/>
+            <Setter Property="Background" Value="{DynamicResource ContentBgBrush}"/>
+            <Setter Property="Padding" Value="4,4,6,6"/>
+            <Setter Property="BoxShadow" Value="0 2 8 0 #14000000"/>
+          </Style>
+          <Style Selector="Border.askInputBox.focused">
+            <Setter Property="BorderBrush" Value="#D97757"/>
+            <Setter Property="BoxShadow" Value="0 0 0 3 #1FD97757"/>
+          </Style>
+          <Style Selector="TextBox.askInput">
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="Padding" Value="8,6,8,4"/>
+          </Style>
+          <Style Selector="TextBox.askInput /template/ Border#PART_BorderElement">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+          </Style>
+          <Style Selector="TextBox.askInput:focus /template/ Border#PART_BorderElement">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+          </Style>
+          <Style Selector="TextBox.askInput:pointerover /template/ Border#PART_BorderElement">
+            <Setter Property="Background" Value="Transparent"/>
+          </Style>
+          <!-- 보내기(↑) / 중지(■) -->
+          <Style Selector="Button.askSend">
+            <Setter Property="Width" Value="28"/>
+            <Setter Property="Height" Value="28"/>
+            <Setter Property="CornerRadius" Value="14"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="Background" Value="#D97757"/>
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="HorizontalContentAlignment" Value="Center"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+          </Style>
+          <Style Selector="Button.askSend:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="#C4643F"/>
+            <Setter Property="Foreground" Value="White"/>
+          </Style>
+          <Style Selector="Button.askSend:disabled /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource SeparatorBrush}"/>
+            <Setter Property="Foreground" Value="{DynamicResource ContentBgBrush}"/>
+          </Style>
+          <Style Selector="Button.askSend.stop">
+            <Setter Property="Background" Value="{DynamicResource AskStopBrush}"/>
+            <Setter Property="FontSize" Value="10"/>
+          </Style>
+          <Style Selector="Button.askSend.stop:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource CancelRedBrush}"/>
+          </Style>
+
+          <!-- 빈 화면 -->
+          <Style Selector="Border.askHero">
+            <Setter Property="Width" Value="44"/>
+            <Setter Property="Height" Value="44"/>
+            <Setter Property="CornerRadius" Value="22"/>
+            <Setter Property="Background" Value="#1FD97757"/>
+            <Setter Property="HorizontalAlignment" Value="Center"/>
+          </Style>
+          <Style Selector="Button.askExample">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource HeaderBorderBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="10"/>
+            <Setter Property="Padding" Value="12,9"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="HorizontalAlignment" Value="Stretch"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="Cursor" Value="Hand"/>
+          </Style>
+          <Style Selector="Button.askExample:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="#14D97757"/>
+            <Setter Property="BorderBrush" Value="#D97757"/>
+          </Style>
+
+          <!-- 대화: 내 질문 말풍선 -->
+          <Style Selector="Border.askUser">
+            <Setter Property="Background" Value="{DynamicResource AskBubbleBrush}"/>
+            <Setter Property="CornerRadius" Value="16,16,4,16"/>
+            <Setter Property="Padding" Value="13,8"/>
+            <Setter Property="HorizontalAlignment" Value="Right"/>
+            <Setter Property="Margin" Value="44,0,0,0"/>
+          </Style>
+          <!-- 답변 글 -->
+          <Style Selector="SelectableTextBlock.askBody">
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="LineHeight" Value="20.5"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+          </Style>
+          <Style Selector="SelectableTextBlock.askHeading">
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Setter Property="Margin" Value="0,6,0,0"/>
+          </Style>
+          <Style Selector="TextBlock.askAccent">
+            <Setter Property="Foreground" Value="{DynamicResource AskAccentTextBrush}"/>
+          </Style>
+          <Style Selector="TextBlock.askOk">
+            <Setter Property="Foreground" Value="{DynamicResource ExportGreenBrush}"/>
+          </Style>
+          <Style Selector="TextBlock.askFail, SelectableTextBlock.askFail">
+            <Setter Property="Foreground" Value="{DynamicResource ErrorRedBrush}"/>
+          </Style>
+          <!-- 코드 블록 -->
+          <Style Selector="Border.askCode">
+            <Setter Property="Background" Value="{DynamicResource HeaderBgBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource HeaderBorderBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="10"/>
+            <Setter Property="ClipToBounds" Value="True"/>
+          </Style>
+          <Style Selector="Border.askCodeBar">
+            <Setter Property="BorderBrush" Value="{DynamicResource HeaderBorderBrush}"/>
+            <Setter Property="BorderThickness" Value="0,0,0,1"/>
+            <Setter Property="Padding" Value="12,3,5,3"/>
+          </Style>
+          <Style Selector="Button.askMini">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Padding" Value="8,3"/>
+            <Setter Property="CornerRadius" Value="5"/>
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}"/>
+          </Style>
+          <Style Selector="Button.askMini:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="#22808080"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+          </Style>
+          <Style Selector="Button.askMini.primary">
+            <Setter Property="Foreground" Value="{DynamicResource AskAccentTextBrush}"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+          </Style>
+          <Style Selector="Button.askMini.primary:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="#22D97757"/>
+            <Setter Property="Foreground" Value="{DynamicResource AskAccentTextBrush}"/>
+          </Style>
+          <!-- 작업 단계: 상태 줄(알약) + 타임라인 -->
+          <Style Selector="Button.askStatus">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource HeaderBorderBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="13"/>
+            <Setter Property="Padding" Value="10,4,10,4"/>
+            <Setter Property="MinHeight" Value="26"/>
+            <Setter Property="FontSize" Value="11.5"/>
+            <Setter Property="HorizontalAlignment" Value="Left"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}"/>
+          </Style>
+          <Style Selector="Button.askStatus:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource HeaderBgBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource ChromeBorderBrush}"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+          </Style>
+          <Style Selector="Button.askStatus:disabled /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource HeaderBorderBrush}"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}"/>
+          </Style>
+          <Style Selector="Border.askStepList">
+            <Setter Property="BorderBrush" Value="{DynamicResource HeaderBorderBrush}"/>
+            <Setter Property="BorderThickness" Value="1.5,0,0,0"/>
+            <Setter Property="Padding" Value="12,1,0,1"/>
+            <Setter Property="Margin" Value="13,6,0,2"/>
+          </Style>
+          <Style Selector="Ellipse.askDot">
+            <Setter Property="Width" Value="5"/>
+            <Setter Property="Height" Value="5"/>
+            <Setter Property="Fill" Value="#D97757"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Opacity" Value="0.3"/>
+          </Style>
+          <Style Selector="Ellipse.askDot.run">
+            <Style.Animations>
+              <Animation Duration="0:0:1.2" IterationCount="Infinite">
+                <KeyFrame Cue="0%"><Setter Property="Opacity" Value="0.25"/></KeyFrame>
+                <KeyFrame Cue="25%"><Setter Property="Opacity" Value="1"/></KeyFrame>
+                <KeyFrame Cue="55%"><Setter Property="Opacity" Value="0.25"/></KeyFrame>
+                <KeyFrame Cue="100%"><Setter Property="Opacity" Value="0.25"/></KeyFrame>
+              </Animation>
+            </Style.Animations>
+          </Style>
+          <Style Selector="Ellipse.askDot.run.d2">
+            <Style.Animations>
+              <Animation Duration="0:0:1.2" Delay="0:0:0.2" IterationCount="Infinite">
+                <KeyFrame Cue="0%"><Setter Property="Opacity" Value="0.25"/></KeyFrame>
+                <KeyFrame Cue="25%"><Setter Property="Opacity" Value="1"/></KeyFrame>
+                <KeyFrame Cue="55%"><Setter Property="Opacity" Value="0.25"/></KeyFrame>
+                <KeyFrame Cue="100%"><Setter Property="Opacity" Value="0.25"/></KeyFrame>
+              </Animation>
+            </Style.Animations>
+          </Style>
+          <Style Selector="Ellipse.askDot.run.d3">
+            <Style.Animations>
+              <Animation Duration="0:0:1.2" Delay="0:0:0.4" IterationCount="Infinite">
+                <KeyFrame Cue="0%"><Setter Property="Opacity" Value="0.25"/></KeyFrame>
+                <KeyFrame Cue="25%"><Setter Property="Opacity" Value="1"/></KeyFrame>
+                <KeyFrame Cue="55%"><Setter Property="Opacity" Value="0.25"/></KeyFrame>
+                <KeyFrame Cue="100%"><Setter Property="Opacity" Value="0.25"/></KeyFrame>
+              </Animation>
+            </Style.Animations>
+          </Style>
+          <!-- 오류 카드 · 알림 줄 -->
+          <Style Selector="Border.askError">
+            <Setter Property="Background" Value="#12C0392B"/>
+            <Setter Property="BorderBrush" Value="#55C0392B"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="10"/>
+            <Setter Property="Padding" Value="12,9"/>
+          </Style>
+          <Style Selector="Border.askErrorBadge">
+            <Setter Property="Width" Value="16"/>
+            <Setter Property="Height" Value="16"/>
+            <Setter Property="CornerRadius" Value="8"/>
+            <Setter Property="Background" Value="{DynamicResource CancelRedBrush}"/>
+            <Setter Property="VerticalAlignment" Value="Top"/>
+            <Setter Property="Margin" Value="0,1,9,0"/>
+          </Style>
+          <Style Selector="Border.askNote">
+            <Setter Property="BorderBrush" Value="{DynamicResource SeparatorBrush}"/>
+            <Setter Property="BorderThickness" Value="2,0,0,0"/>
+            <Setter Property="Padding" Value="10,1,0,1"/>
+          </Style>
+          <Style Selector="TextBlock.askMuted, SelectableTextBlock.askMuted">
+            <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}"/>
+            <Setter Property="FontSize" Value="11"/>
+          </Style>
+          <!-- 표 -->
+          <Style Selector="Border.askCell">
+            <Setter Property="BorderBrush" Value="{DynamicResource HeaderBorderBrush}"/>
+            <Setter Property="BorderThickness" Value="0,1,0,0"/>
+            <Setter Property="Padding" Value="11,5"/>
+          </Style>
+          <Style Selector="Border.askCell.head">
+            <Setter Property="Background" Value="{DynamicResource HeaderBgBrush}"/>
+            <Setter Property="BorderThickness" Value="0"/>
+          </Style>
+          <Style Selector="Border.askTable">
+            <Setter Property="BorderBrush" Value="{DynamicResource HeaderBorderBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="8"/>
+            <Setter Property="ClipToBounds" Value="True"/>
+          </Style>
+          <!-- 위로 올려 읽는 중일 때 뜨는 "최신으로" -->
+          <Style Selector="Button.askJump">
+            <Setter Property="Background" Value="{DynamicResource ContentBgBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource ChromeBorderBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="14"/>
+            <Setter Property="Padding" Value="12,5"/>
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="HorizontalAlignment" Value="Center"/>
+            <Setter Property="VerticalAlignment" Value="Bottom"/>
+            <Setter Property="Margin" Value="0,0,0,8"/>
+            <Setter Property="Focusable" Value="False"/>
+          </Style>
+        </Border.Styles>
+
+        <DockPanel>
+          <!-- 머리: 제목 · 새 대화 · 닫기 / 탭 (탭마다 대화가 따로다) -->
+          <Border DockPanel.Dock="Top" BorderThickness="0,0,0,1"
+                  BorderBrush="{DynamicResource ChromeBorderBrush}">
+            <StackPanel>
+              <Grid ColumnDefinitions="*,Auto,Auto" Margin="14,9,7,3">
+                <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                  <TextBlock Text="✦" Foreground="#D97757" FontSize="15" VerticalAlignment="Center"/>
+                  <TextBlock Text="Ask Claude" FontSize="13.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                </StackPanel>
+                <Button Grid.Column="1" Name="AskNewChatButton" Classes="askIcon" Content="＋ 새 대화"
+                        Click="OnAskNewChat" ToolTip.Tip="이 탭의 대화를 지우고 새로 시작합니다"/>
+                <Button Grid.Column="2" Classes="askIcon" Content="✕"
+                        Click="OnMenuToggleAsk" ToolTip.Tip="닫기 (Alt+2)"/>
+              </Grid>
+              <StackPanel Name="AskTabStrip" Orientation="Horizontal" Spacing="20" Margin="14,0,14,0"/>
+            </StackPanel>
+          </Border>
+
+          <!-- Claude Code 를 못 찾았을 때만 보인다 -->
+          <Border Name="AskSetupBox" DockPanel.Dock="Top" IsVisible="False" Margin="12,12,12,0"
+                  Classes="askError">
+            <StackPanel Spacing="7">
+              <TextBlock FontSize="12" FontWeight="SemiBold" Text="Claude Code 를 찾지 못했습니다"/>
+              <TextBlock FontSize="11.5" TextWrapping="Wrap"
+                         Text="설치·로그인한 뒤 패널을 다시 열거나, claude 실행 파일 경로를 넣어 주세요."/>
+              <TextBox Name="AskClaudePathInput" FontSize="11.5" PlaceholderText="/Users/me/.local/bin/claude"/>
+              <Button Content="저장" HorizontalAlignment="Right" Padding="12,2" Click="OnAskSaveClaudePath"/>
+            </StackPanel>
+          </Border>
+
+          <!-- 입력: 둥근 상자 — 위는 글, 아래 줄은 이 탭의 설정(왼쪽)과 보내기/중지(오른쪽) -->
+          <StackPanel DockPanel.Dock="Bottom" Margin="12,4,12,9" Spacing="6">
+            <Border Name="AskInputBox" Classes="askInputBox">
+              <StackPanel>
+                <TextBox Name="AskInput" Classes="askInput" AcceptsReturn="True" TextWrapping="Wrap"
+                         MinHeight="40" MaxHeight="170" VerticalContentAlignment="Top"
+                         KeyDown="OnAskInputKeyDown"/>
+                <Grid ColumnDefinitions="*,Auto" Margin="6,0,0,0">
+                  <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <ToggleButton Name="AskSendRows" Classes="askSwitch" Content="결과 값 공유"
+                                  Click="OnAskSendRowsClick"
+                                  ToolTip.Tip="켜면 조회 결과 값도 Claude 에게 보냅니다. 끄면 컬럼 이름·행 수만 보내고, 답은 그리드에서 직접 확인합니다."/>
+                    <TextBlock Name="AskComposerNote" Classes="askMuted" VerticalAlignment="Center"
+                               Margin="2,0,0,0" TextTrimming="CharacterEllipsis"/>
+                  </StackPanel>
+                  <Button Name="AskSendButton" Grid.Column="1" Classes="askSend" Content="↑"
+                          Click="OnAskSendOrStop" ToolTip.Tip="보내기 (Enter)"/>
+                </Grid>
+              </StackPanel>
+            </Border>
+            <TextBlock Name="AskKeyHint" Classes="askMuted" FontSize="10" HorizontalAlignment="Center"
+                       Opacity="0.8" Text="Enter 보내기 · Shift+Enter 줄바꿈"/>
+          </StackPanel>
+
+          <!-- 탭별 대화 화면 (MainWindow.Ask.cs 가 채운다) — 둘 다 떠 있고 고른 것만 보여 스크롤 위치가 남는다 -->
+          <Panel Name="AskPages"/>
+        </DockPanel>
       </Border>
     </Grid>
 

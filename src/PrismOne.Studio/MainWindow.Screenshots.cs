@@ -271,6 +271,113 @@ public partial class MainWindow
             SaveShot(this, System.IO.Path.Combine(dir, "shot_explorer.png"));
             OnMenuToggleExplorer(this, new RoutedEventArgs());
 
+            // 오른쪽 Ask 패널 — 두 탭의 빈 화면 / 진행 중 / 끝난 답 / 오류를 흉내 내 그린다 (Claude 호출 없음)
+            OnMenuToggleAsk(this, new RoutedEventArgs());
+            AskSetupBox.IsVisible = false;
+            string AskShot(string name) => System.IO.Path.Combine(dir, name);
+            const string shotSql = "select date(study_dttm) as day, modality, count(*) as n\n  from study\n" +
+                                   " where study_dttm >= date('now', '-7 days')  -- 최근 7일\n group by 1, 2\n order by 1, 2";
+
+            // (1) SQL 작성 탭 — 빈 화면
+            SelectAskTab(PrismOne.Db.Core.Ask.AskMode.Sql, focus: true);
+            await Task.Delay(500);
+            SaveShot(this, AskShot("shot_ask_sql_empty.png"));
+
+            // (2) SQL 작성 탭 — 끝난 답 (실행 없이 에디터에 넣기까지)
+            var sqlTab = _askTabs[PrismOne.Db.Core.Ask.AskMode.Sql];
+            var sqlTurn = StartAskTurn(sqlTab, "최근 7일 검사 건수를 날짜별, 모달리티별로 세는 SQL 써줘");
+            var sqlObserver = new AskPanelObserver(sqlTurn);
+            foreach (var (tool, input) in new[]
+                     {
+                         ("aurum_status", "{}"),
+                         ("list_tables", """{"filter":"study"}"""),
+                         ("describe_table", """{"table":"prismone.study"}"""),
+                         ("validate_sql", """{"sql":"select date(study_dttm) as day, modality, count(*) from study"}"""),
+                         ("set_editor", """{"sql":"select date(study_dttm) as day, modality, count(*) from study"}"""),
+                     })
+            {
+                sqlObserver.ToolStarted(tool, input);
+                sqlObserver.ToolFinished(tool, false, "");
+            }
+            sqlObserver.Text("`study` 테이블에서 최근 7일을 날짜·모달리티별로 세는 SQL 을 **Claude 탭 에디터**에 넣었습니다.\n\n" +
+                             $"```sql\n{shotSql}\n```\n\n" +
+                             "- `study_dttm` 기준으로 최근 7일만 봅니다\n- 확인한 뒤 **F9** 로 실행하세요");
+            sqlTurn.Finish();
+            await Task.Delay(600);
+            SaveShot(this, AskShot("shot_ask_sql.png"));
+
+            // (3) 데이터 질문 탭 — 빈 화면 (SQL 탭의 대화와 따로다)
+            SelectAskTab(PrismOne.Db.Core.Ask.AskMode.Agent, focus: true);
+            await Task.Delay(400);
+            SaveShot(this, AskShot("shot_ask_data_empty.png"));
+
+            // (4) 데이터 질문 탭 — 답하는 중 (탭에 점, ■ 중지)
+            var dataTab = _askTabs[PrismOne.Db.Core.Ask.AskMode.Agent];
+            _askSettings = _askSettings with { SendResultRows = true };
+            var dataTurn = StartAskTurn(dataTab, "최근 7일 검사 건수를 날짜별, 모달리티별로 보여줘");
+            var dataObserver = new AskPanelObserver(dataTurn);
+            using var shotCts = new System.Threading.CancellationTokenSource();
+            BeginAskRun(dataTab, shotCts);
+            dataObserver.ToolStarted("aurum_status", "{}");
+            dataObserver.ToolFinished("aurum_status", false, "");
+            dataObserver.ToolStarted("list_tables", """{"filter":"study"}""");
+            dataObserver.ToolFinished("list_tables", false, "");
+            dataObserver.ToolStarted("describe_table", """{"table":"prismone.study"}""");
+            await Task.Delay(1300);
+            SaveShot(this, AskShot("shot_ask_data_running.png"));
+
+            // (5) 그동안 SQL 작성 탭 — 읽을 수는 있지만 보내기는 잠긴다
+            SelectAskTab(PrismOne.Db.Core.Ask.AskMode.Sql, focus: true);
+            AskInput.Text = "모달리티별 합계도 같이";
+            await Task.Delay(400);
+            SaveShot(this, AskShot("shot_ask_sql_while_data_runs.png"));
+            AskInput.Text = "";
+            SelectAskTab(PrismOne.Db.Core.Ask.AskMode.Agent, focus: true);
+
+            // (6) 데이터 질문 탭 — 끝난 답 (표 + SQL)
+            dataObserver.ToolFinished("describe_table", false, "");
+            dataObserver.ToolStarted("validate_sql", """{"sql":"select date(study_dttm) as day, modality, count(*) from study"}""");
+            dataObserver.ToolFinished("validate_sql", false, "");
+            dataObserver.ToolStarted("run_query", """{"sql":"select date(study_dttm) as day, modality, count(*) from study"}""");
+            dataObserver.ToolFinished("run_query", false, "");
+            dataObserver.Text("최근 7일 동안 **CT** 가 가장 많았습니다. 결과는 `Claude` 탭 그리드에도 있습니다.\n\n" +
+                              "| 날짜 | CT | MR | CR | 합계 |\n|---|---|---|---|---|\n| 12-05 | 12 | 3 | 8 | 23 |\n" +
+                              "| 12-06 | 7 | 4 | 3 | 14 |\n| 12-07 | 9 | 2 | 5 | 16 |\n\n" +
+                              $"```sql\n{shotSql}\n```\n\n" +
+                              "- 12-05 에 CT 가 **12건** 으로 가장 많습니다\n- MG 는 이 기간에 없습니다");
+            dataTurn.Finish();
+            EndAskRun();
+            await Task.Delay(600);
+            SaveShot(this, AskShot("shot_ask_data.png"));
+
+            // (7) 오류 · 실패한 단계 · 중지 — 이어지는 질문들
+            var failTurn = StartAskTurn(dataTab, "환자 테이블에서 중복된 이름 찾아줘");
+            var failObserver = new AskPanelObserver(failTurn);
+            failObserver.ToolStarted("describe_table", """{"table":"prismone.patients"}""");
+            failObserver.ToolFinished("describe_table", true, "Table 'prismone.patients' was not found.");
+            failObserver.ToolStarted("list_tables", """{"filter":"patient"}""");
+            failObserver.ToolFinished("list_tables", false, "");
+            failObserver.Error("Claude Code 오류: API Error: 529 Overloaded — 잠시 뒤 다시 시도해 주세요.");
+            failTurn.Finish(canRetry: true);
+            var stopTurn = StartAskTurn(dataTab, "전체 테이블 행 수 세어줘");
+            new AskPanelObserver(stopTurn).ToolStarted("aurum_status", "{}");
+            stopTurn.Notice("중지했습니다.");
+            stopTurn.Finish(canRetry: true);
+            await Task.Delay(700);
+            SaveShot(this, AskShot("shot_ask_data_error.png"));
+
+            // (8) 다크 — 같은 대화를 그대로 (SQL 색은 테마를 따라 다시 칠해진다)
+            App.ApplyTheme("Dark");
+            dataTab.Scroll.ScrollToHome();
+            await Task.Delay(700);
+            SaveShot(this, AskShot("shot_ask_data_dark.png"));
+            SelectAskTab(PrismOne.Db.Core.Ask.AskMode.Sql, focus: true);
+            await Task.Delay(400);
+            SaveShot(this, AskShot("shot_ask_sql_dark.png"));
+            App.ApplyTheme("Light");
+            await Task.Delay(300);
+            OnMenuToggleAsk(this, new RoutedEventArgs());
+
             // Golden 의 결과 보기 전환 (Show Text) — 접속 없이도 렌더를 확인한다
             if (ActiveView is { } textView)
             {

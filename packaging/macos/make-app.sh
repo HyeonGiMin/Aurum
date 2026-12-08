@@ -59,4 +59,12 @@ cat > "$APP_DIR/Contents/Info.plist" <<PLIST
 PLIST
 
 rm -rf "$ICONSET"
+
+# 번들째로 ad-hoc 서명한다. dotnet 은 실행파일(apphost)에만 서명을 붙여 두는데,
+# 그대로 .app 안에 넣으면 Contents/_CodeSignature/CodeResources 가 없어서
+# 서명이 깨진 것으로 판정된다 — 남에게 건네주면 "손상되었기 때문에 열 수 없습니다" 가 뜬다.
+echo "== 코드 서명 (ad-hoc) =="
+codesign --force --deep --sign - "$APP_DIR"
+codesign --verify --deep --strict "$APP_DIR"
+
 echo "== 완료: $APP_DIR =="
