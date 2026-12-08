@@ -47,6 +47,10 @@
           <SolidColorBrush x:Key="CompletionColumnFgBrush">#B26A00</SolidColorBrush>
           <SolidColorBrush x:Key="CompletionKeywordBgBrush">#F0F0F0</SolidColorBrush>
           <SolidColorBrush x:Key="CompletionKeywordFgBrush">#6B6B6B</SolidColorBrush>
+          <!-- Ask 패널: 내 질문 말풍선 · 강조색 글자(흰 바탕에서 읽히게 한 단계 진하게) · 떠 있는 버튼 바탕 -->
+          <SolidColorBrush x:Key="AskBubbleBrush">#F0EFEC</SolidColorBrush>
+          <SolidColorBrush x:Key="AskAccentTextBrush">#B4532F</SolidColorBrush>
+          <SolidColorBrush x:Key="AskStopBrush">#3D3D3D</SolidColorBrush>
         </ResourceDictionary>
         <ResourceDictionary x:Key="Dark">
           <SolidColorBrush x:Key="ChromeBgBrush">#2B2B2B</SolidColorBrush>
@@ -89,6 +93,9 @@
           <SolidColorBrush x:Key="CompletionColumnFgBrush">#E0A85C</SolidColorBrush>
           <SolidColorBrush x:Key="CompletionKeywordBgBrush">#343434</SolidColorBrush>
           <SolidColorBrush x:Key="CompletionKeywordFgBrush">#A0A0A0</SolidColorBrush>
+          <SolidColorBrush x:Key="AskBubbleBrush">#303030</SolidColorBrush>
+          <SolidColorBrush x:Key="AskAccentTextBrush">#EDA088</SolidColorBrush>
+          <SolidColorBrush x:Key="AskStopBrush">#6A6A6A</SolidColorBrush>
         </ResourceDictionary>
       </ResourceDictionary.ThemeDictionaries>
 

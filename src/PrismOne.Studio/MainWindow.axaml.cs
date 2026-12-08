@@ -76,6 +76,8 @@ public partial class MainWindow : Window
         Closed += async (_, _) =>
         {
             await StopMcpAsync();
+            CancelAsk();
+            await StopAskServersAsync();
             foreach (var view in AllViews())
                 await view.CloseSessionAsync();
             if (_sharedSession is not null)
@@ -380,6 +382,7 @@ public partial class MainWindow : Window
         root.Items.Add(favorites);
         root.Items.Add(Sub("View",
             Item("Object Browser (F8)", () => OnMenuToggleBrowser(this, args)),
+            Item("Ask Claude (⌥2)", () => OnMenuToggleAsk(this, args)),
             Item("Toggle DataGrid/Text/Log View (F12)", () => OnMenuCycleResultView(this, args)),
             new NativeMenuItemSeparator(),
             Item("Toggle Dark Mode", () => OnMenuToggleTheme(this, args))));
@@ -419,6 +422,7 @@ public partial class MainWindow : Window
         var dark = ThemeBrushes.IsDark;
         foreach (var view in AllViews())
             view.ApplyEditorTheme(dark);
+        RefreshAskTheme();
         ThemeMenuItem.Header = dark ? "Dark Mode ✓" : "Dark Mode";
     }
 
@@ -442,6 +446,13 @@ public partial class MainWindow : Window
         // Claude 가 조작 중이면 사용자 키는 막는다 (Esc 만 "중지")
         if (HandleLockedKey(e))
             return;
+        if (e.Key == Key.Escape && AskBusy)
+        {
+            // Ask 패널이 답을 만드는 중이면 Esc 가 중지
+            e.Handled = true;
+            CancelAsk();
+            return;
+        }
         var cmdOrCtrl = e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Meta);
         var shift = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
         // Ctrl+F5/F6 은 무수식 F5/F6 보다 먼저 판정해야 한다 (Golden 키맵)
@@ -460,6 +471,12 @@ public partial class MainWindow : Window
             // DataGrip: Alt+1 = Database Explorer
             e.Handled = true;
             OnMenuToggleExplorer(sender, e);
+        }
+        else if (e.Key is Key.D2 or Key.NumPad2 && e.KeyModifiers.HasFlag(KeyModifiers.Alt))
+        {
+            // Alt+2 = Ask Claude 패널 (Alt+1 Explorer 옆자리)
+            e.Handled = true;
+            OnMenuToggleAsk(sender, e);
         }
         else if (e.Key == Key.F7 && cmdOrCtrl)
         {

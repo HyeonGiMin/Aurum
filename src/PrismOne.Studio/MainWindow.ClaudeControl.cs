@@ -94,6 +94,7 @@ public partial class MainWindow
     private void StopClaudeControl()
     {
         _claudeCallCts?.Cancel();   // run_query 는 이 신호로 쿼리를 Cancel 하고, 승인 창은 닫힌다
+        CancelAsk();                // Ask 패널 대화도 멈춘다 (멈춘 뒤 다음 도구 호출이 거절되며 헛돌지 않게)
         _claudeControl.Pause();
         StatusLabel.Text = "Claude 조작을 중지했습니다 — 오른쪽 아래 [재개] 로 다시 허용합니다";
     }

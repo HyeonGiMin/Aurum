@@ -46,6 +46,14 @@
 - **Claude Code 가 실행 중인 Aurum 을 조작** — 스키마 조회 → 에디터에 SQL → 실행 → 결과 읽기를
   화면에 보이는 그대로 수행 (Tools > MCP Server). 단순 SELECT 외 문장과 COMMIT·ROLLBACK 은 매번 승인 창,
   localhost 전용 + Bearer 토큰, 감사 로그. 연결 방법은 **[MCP 연결 가이드](docs/MCP_GUIDE.md)**
+- **Ask Claude 패널 (View > Ask Claude, Alt+2)** — Aurum 오른쪽 패널에서 자연어로 묻는다.
+  설치된 **Claude Code 를 띄워 쓰므로 API 키가 필요 없다** (Claude Code 에 로그인한 계정으로 동작).
+  탭이 둘이고 대화가 서로 따로다. **SQL 작성** 탭: 스키마를 보고 SQL 을 Claude 탭 에디터에 넣어 준다
+  (실행은 하지 않는다 — 직접 F9). **데이터 질문** 탭: 직접 실행하고 결과를 보고 답한다 — 위 MCP 와 같은
+  도구라 승인 창·감사 로그가 그대로 붙는다. 결과 값은 "결과 값 공유" 를 켰을 때만 보낸다 (기본은 컬럼·행 수만).
+  Claude Code 는 탭 전용 MCP 서버(임의 포트·토큰)에만 붙고 파일·셸·웹 도구는 꺼진 채로 돈다.
+  질문은 한 번에 하나만 돈다 (한 탭이 답하는 동안 다른 탭은 읽기·써 두기만).
+  `~/.prismone-studio/ask.json` 에서 `ClaudePath`(자동으로 못 찾을 때) · `Model` · `Effort` 를 바꾼다
 
 ![erd](docs/img/erd.png)
 

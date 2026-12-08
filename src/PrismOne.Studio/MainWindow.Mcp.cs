@@ -138,6 +138,10 @@ public partial class MainWindow
         "aurum",
         typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "0.0.0",
         McpInstructions,
+        BuildMcpTools());
+
+    /// <summary>MCP 서버(Claude Code)와 Ask 패널이 같이 쓰는 도구 — 승인·감사·조작 중 표시가 똑같이 붙는다.</summary>
+    private McpTool[] BuildMcpTools() =>
         [
             Tool("aurum_status",
                 "Connection and every query tab: number, title, connected session, db kind, executing, " +
@@ -205,7 +209,7 @@ public partial class MainWindow
                 "Roll back the open transaction of a tab. The user must approve (it may discard the user's own work).",
                 Schema(TabProperty()),
                 McpRollbackAsync),
-        ]);
+        ];
 
     /// <summary>
     /// UI 스레드에서 한 번에 하나씩 돌리고, 무엇을 하는지 상태바에 보인다.
