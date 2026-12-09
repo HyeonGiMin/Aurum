@@ -116,6 +116,7 @@
                     GroupName="resultsDock" Click="OnMenuResultsDock"/>
           <Separator/>
           <MenuItem Header="결과 크게 보기 / 되돌리기" InputGesture="Ctrl+Shift+M" Click="OnMenuToggleResultsMaximized"/>
+          <MenuItem Header="결과 접기 / 펼치기 (에디터만)" InputGesture="Ctrl+Shift+F12" Click="OnMenuToggleResultsHidden"/>
         </MenuItem>
         <Separator/>
         <MenuItem Name="ThemeMenuItem" Header="Dark Mode" Click="OnMenuToggleTheme"/>

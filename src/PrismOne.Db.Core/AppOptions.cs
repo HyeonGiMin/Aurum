@@ -53,6 +53,15 @@ public sealed class AppOptions
     /// <summary>Query 탭에서 결과 창을 에디터의 어느 쪽에 둘지 — 결과 머리 줄을 끌거나 View 메뉴로 바꾼다.</summary>
     public ResultsDock ResultsDock { get; set; } = ResultsDock.Bottom;
 
+    public const double DefaultResultsSplitVertical = 1.6;
+    public const double DefaultResultsSplitHorizontal = 1.0;
+
+    /// <summary>결과를 위·아래에 둘 때 결과 : 에디터 높이 비율 (구분선을 끌면 기억, 더블클릭으로 초기화).</summary>
+    public double ResultsSplitVertical { get; set; } = DefaultResultsSplitVertical;
+
+    /// <summary>결과를 왼쪽·오른쪽에 둘 때 결과 : 에디터 너비 비율.</summary>
+    public double ResultsSplitHorizontal { get; set; } = DefaultResultsSplitHorizontal;
+
     /// <summary>
     /// 자동완성 팝업을 언제 띄울지. Golden 은 <b>손으로 부를 때만</b>(Ctrl+Space) 띄우므로
     /// 그 습관을 그대로 쓰고 싶으면 <see cref="PrismOne.Db.Core.CompletionTrigger.Manual"/> 로 둔다.

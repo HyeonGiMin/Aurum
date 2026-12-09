@@ -34,6 +34,7 @@ public partial class QueryTabView
         {
             _resultView = value;
             ApplyResultView();
+            RefreshViewModeButtons();
         }
     }
 

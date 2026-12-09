@@ -8,9 +8,17 @@ using PrismOne.Db.Core;
 
 namespace PrismOne.Studio;
 
+/// <summary>결과 창의 펼침 상태 — 보통 / 크게(에디터 접기) / 숨김(머리 줄만).</summary>
+public enum ResultsPaneMode
+{
+    Normal,
+    Maximized,
+    Hidden,
+}
+
 /// <summary>
 /// 결과 창 배치 — 에디터의 아래(기본)·오른쪽·위·왼쪽. 결과 머리 줄을 끌어 놓을 가장자리를 고르거나 단추로 바꾼다.
-/// 머리 줄 더블클릭은 결과 창 크게 보기(에디터 접기).
+/// 머리 줄 더블클릭은 결과 창 크게 보기, 구분선 더블클릭은 나눈 비율 초기화.
 /// </summary>
 public partial class QueryTabView
 {
@@ -19,17 +27,31 @@ public partial class QueryTabView
     private const double DockCancelZone = 0.3;
     private const double DockPreviewRatio = 0.45;
     private const double SplitterThickness = 4;
+    private const double MinSplitRatio = 0.1;
+    private const double MaxSplitRatio = 10;
+    /// <summary>옆에 둔 결과를 접었을 때 머리 줄 폭을 아직 모를 때 쓰는 값.</summary>
+    private const double CollapsedSideFallbackWidth = 280;
 
     private ResultsDock _resultsDock = ResultsDock.Bottom;
-    private bool _resultsMaximized;
+    /// <summary>결과 : 에디터 크기 비율.</summary>
+    private double _splitRatio = AppOptions.DefaultResultsSplitVertical;
+    private ResultsPaneMode _paneMode = ResultsPaneMode.Normal;
     private Point? _dockDragStart;
+    private IPointer? _dockPointer;
+    private TopLevel? _dockKeyHost;
     private bool _dockDragging;
     private ResultsDock? _dockTarget;
 
     /// <summary>사용자가 결과 창 위치를 바꿨다 — 창이 모든 탭에 같이 맞추고 기억한다.</summary>
     public event Action<QueryTabView, ResultsDock>? ResultsDockRequested;
 
+    /// <summary>사용자가 구분선을 끌어(또는 더블클릭해 초기화) 결과 : 에디터 비율을 바꿨다.</summary>
+    public event Action<QueryTabView, double>? ResultsSplitChanged;
+
     public ResultsDock ResultsDock => _resultsDock;
+    public ResultsPaneMode ResultsPaneMode => _paneMode;
+
+    private static bool IsVertical(ResultsDock dock) => dock is ResultsDock.Bottom or ResultsDock.Top;
 
     private void HookResultsLayout()
     {
@@ -40,19 +62,28 @@ public partial class QueryTabView
         foreach (var button in new[] { DockBottomButton, DockRightButton, DockTopButton, DockLeftButton })
             button.Click += OnDockButtonClick;
         MaximizeResultsButton.Click += (_, _) => ToggleResultsMaximized();
-        ApplyResultsDock(_resultsDock);
+        HideResultsButton.Click += (_, _) => ToggleResultsHidden();
+        foreach (var button in new[] { ViewGridButton, ViewTextButton, ViewLogButton })
+            button.Click += OnViewModeButtonClick;
+        ResultSplitter.DragCompleted += (_, _) => OnSplitterDragCompleted();
+        // 구분선 더블클릭 = 비율 초기화 (Thumb 가 누름을 먼저 먹으므로 터널로 받는다)
+        ResultSplitter.AddHandler(PointerPressedEvent, OnSplitterPressed, RoutingStrategies.Tunnel);
+        ApplyResultsDock(_resultsDock, _splitRatio);
+        RefreshViewModeButtons();
     }
 
-    /// <summary>결과 창을 <paramref name="dock"/> 쪽에 둔다. 나눈 비율은 기본값으로 돌아간다.</summary>
-    public void ApplyResultsDock(ResultsDock dock)
+    /// <summary>결과 창을 <paramref name="dock"/> 쪽에, 결과 : 에디터 = <paramref name="ratio"/> 로 둔다.</summary>
+    public void ApplyResultsDock(ResultsDock dock, double ratio)
     {
         _resultsDock = dock;
-        var vertical = dock is ResultsDock.Bottom or ResultsDock.Top;
+        _splitRatio = Math.Clamp(ratio, MinSplitRatio, MaxSplitRatio);
+        var vertical = IsVertical(dock);
         var resultsFirst = dock is ResultsDock.Top or ResultsDock.Left;
-        var editorSize = _resultsMaximized ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
-        var splitSize = new GridLength(_resultsMaximized ? 0 : SplitterThickness);
-        // 아래·위일 때는 결과가 더 넓게 (기존 1 : 1.6), 옆에 둘 때는 반반
-        var resultSize = new GridLength(vertical ? 1.6 : 1, GridUnitType.Star);
+        var editorSize = _paneMode == ResultsPaneMode.Maximized ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
+        var resultSize = _paneMode == ResultsPaneMode.Hidden
+            ? new GridLength(CollapsedResultsSize(vertical))
+            : new GridLength(_splitRatio, GridUnitType.Star);
+        var splitSize = new GridLength(_paneMode == ResultsPaneMode.Normal ? SplitterThickness : 0);
         var first = resultsFirst ? resultSize : editorSize;
         var last = resultsFirst ? editorSize : resultSize;
 
@@ -67,15 +98,32 @@ public partial class QueryTabView
         PlaceInSplit(ResultSplitter, 1, vertical);
         PlaceInSplit(ResultArea, resultsFirst ? 0 : 2, vertical);
         ResultSplitter.ResizeDirection = vertical ? GridResizeDirection.Rows : GridResizeDirection.Columns;
-        ResultSplitter.IsVisible = !_resultsMaximized;
-        Editor.IsVisible = !_resultsMaximized;
+        ResultSplitter.IsVisible = _paneMode == ResultsPaneMode.Normal;
+        Editor.IsVisible = _paneMode != ResultsPaneMode.Maximized;
+        ResultBody.IsVisible = _paneMode != ResultsPaneMode.Hidden;
 
         DockBottomButton.Classes.Set("active", dock == ResultsDock.Bottom);
         DockRightButton.Classes.Set("active", dock == ResultsDock.Right);
         DockTopButton.Classes.Set("active", dock == ResultsDock.Top);
         DockLeftButton.Classes.Set("active", dock == ResultsDock.Left);
-        MaximizeResultsButton.Classes.Set("active", _resultsMaximized);
-        ToolTip.SetTip(MaximizeResultsButton, _resultsMaximized ? "에디터 다시 보기 (더블클릭)" : "결과 크게 보기 (더블클릭)");
+        MaximizeResultsButton.Classes.Set("active", _paneMode == ResultsPaneMode.Maximized);
+        HideResultsButton.Classes.Set("active", _paneMode == ResultsPaneMode.Hidden);
+        ToolTip.SetTip(MaximizeResultsButton,
+            _paneMode == ResultsPaneMode.Maximized ? "에디터 다시 보기 (Ctrl+Shift+M · 머리 줄 더블클릭)" : "결과 크게 보기 (Ctrl+Shift+M · 머리 줄 더블클릭)");
+        ToolTip.SetTip(HideResultsButton,
+            _paneMode == ResultsPaneMode.Hidden ? "결과 펼치기 (Ctrl+Shift+F12)" : "결과 접기 — 에디터만 보기 (Ctrl+Shift+F12)");
+    }
+
+    /// <summary>
+    /// 접은 결과 창 = 머리 줄만. Auto 로 두면 별(*) 줄과 함께 잴 때 0 이 되어 머리 줄까지 사라지므로 픽셀로 준다.
+    /// </summary>
+    private double CollapsedResultsSize(bool vertical)
+    {
+        if (vertical)
+            return ResultHeader.Height;
+        ResultHeader.Measure(Size.Infinity);
+        var width = ResultHeader.DesiredSize.Width;
+        return width > 0 ? width : CollapsedSideFallbackWidth;
     }
 
     private static void PlaceInSplit(Control control, int index, bool vertical)
@@ -84,11 +132,24 @@ public partial class QueryTabView
         Grid.SetColumn(control, vertical ? 0 : index);
     }
 
-    public void ToggleResultsMaximized()
+    public void ToggleResultsMaximized() =>
+        SetPaneMode(_paneMode == ResultsPaneMode.Maximized ? ResultsPaneMode.Normal : ResultsPaneMode.Maximized);
+
+    public void ToggleResultsHidden() =>
+        SetPaneMode(_paneMode == ResultsPaneMode.Hidden ? ResultsPaneMode.Normal : ResultsPaneMode.Hidden);
+
+    /// <summary>쿼리를 돌리면 접어 둔 결과를 다시 편다 (결과가 안 보이는 채로 끝나지 않게).</summary>
+    private void RevealResults()
     {
-        _resultsMaximized = !_resultsMaximized;
-        ApplyResultsDock(_resultsDock);
-        if (!_resultsMaximized)
+        if (_paneMode == ResultsPaneMode.Hidden)
+            SetPaneMode(ResultsPaneMode.Normal);
+    }
+
+    private void SetPaneMode(ResultsPaneMode mode)
+    {
+        _paneMode = mode;
+        ApplyResultsDock(_resultsDock, _splitRatio);
+        if (mode == ResultsPaneMode.Hidden)
             Editor.Focus();
     }
 
@@ -100,11 +161,75 @@ public partial class QueryTabView
 
     private void RequestResultsDock(ResultsDock dock)
     {
-        _resultsMaximized = false;
+        _paneMode = ResultsPaneMode.Normal;
         if (ResultsDockRequested is { } handler)
             handler(this, dock);
         else
-            ApplyResultsDock(dock);
+            ApplyResultsDock(dock, IsVertical(dock) ? AppOptions.DefaultResultsSplitVertical : AppOptions.DefaultResultsSplitHorizontal);
+    }
+
+    // ---------- 나눈 비율 ----------
+
+    private void OnSplitterDragCompleted()
+    {
+        var (editor, results) = SplitSizes();
+        if (editor <= 1 || results <= 1)
+            return;
+        var ratio = Math.Clamp(results / editor, MinSplitRatio, MaxSplitRatio);
+        _splitRatio = ratio;
+        ResultsSplitChanged?.Invoke(this, ratio);
+    }
+
+    private void OnSplitterPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (e.ClickCount != 2)
+            return;
+        e.Handled = true;
+        var ratio = IsVertical(_resultsDock) ? AppOptions.DefaultResultsSplitVertical : AppOptions.DefaultResultsSplitHorizontal;
+        ApplyResultsDock(_resultsDock, ratio);
+        ResultsSplitChanged?.Invoke(this, ratio);
+    }
+
+    /// <summary>지금 그려진 에디터·결과의 크기 (나눈 방향 기준).</summary>
+    private (double Editor, double Results) SplitSizes()
+    {
+        var resultsFirst = _resultsDock is ResultsDock.Top or ResultsDock.Left;
+        if (IsVertical(_resultsDock) && SplitHost.RowDefinitions.Count == 3)
+        {
+            var rows = SplitHost.RowDefinitions;
+            return (rows[resultsFirst ? 2 : 0].ActualHeight, rows[resultsFirst ? 0 : 2].ActualHeight);
+        }
+        if (!IsVertical(_resultsDock) && SplitHost.ColumnDefinitions.Count == 3)
+        {
+            var cols = SplitHost.ColumnDefinitions;
+            return (cols[resultsFirst ? 2 : 0].ActualWidth, cols[resultsFirst ? 0 : 2].ActualWidth);
+        }
+        return (0, 0);
+    }
+
+    // ---------- 머리 줄: 결과 요약·보기 전환 ----------
+
+    private void UpdateResultSummary()
+    {
+        var parts = new[] { InfoRows, InfoTime };
+        ResultSummary.Text = string.Join("  ·  ", Array.FindAll(parts, p => !string.IsNullOrWhiteSpace(p)));
+    }
+
+    private void OnViewModeButtonClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: string tag } && Enum.TryParse<ResultViewMode>(tag, out var mode))
+        {
+            RevealResults();
+            ResultView = mode;
+            InfoChanged?.Invoke(this);   // 창의 Show: 단추도 맞춘다
+        }
+    }
+
+    private void RefreshViewModeButtons()
+    {
+        ViewGridButton.Classes.Set("active", _resultView == ResultViewMode.Grid);
+        ViewTextButton.Classes.Set("active", _resultView == ResultViewMode.Text);
+        ViewLogButton.Classes.Set("active", _resultView == ResultViewMode.Log);
     }
 
     // ---------- 끌어서 옮기기 ----------
@@ -120,6 +245,7 @@ public partial class QueryTabView
             return;
         }
         _dockDragStart = e.GetPosition(LayoutRoot);
+        _dockPointer = e.Pointer;
         e.Pointer.Capture(ResultHeader);
         e.Handled = true;
     }
@@ -135,6 +261,9 @@ public partial class QueryTabView
                 return;
             _dockDragging = true;
             DockOverlay.IsVisible = true;
+            // Esc = 취소. 초점이 이 탭 밖에 있어도 받도록 창에 건다
+            _dockKeyHost = TopLevel.GetTopLevel(this);
+            _dockKeyHost?.AddHandler(KeyDownEvent, OnDockDragKeyDown, RoutingStrategies.Tunnel);
         }
         ShowDockPreview(DockZoneAt(at, LayoutRoot.Bounds.Size));
     }
@@ -144,8 +273,18 @@ public partial class QueryTabView
         var target = _dockDragging ? _dockTarget : null;
         e.Pointer.Capture(null);
         EndDockDrag();
-        if (target is { } dock && (dock != _resultsDock || _resultsMaximized))
+        if (target is { } dock && (dock != _resultsDock || _paneMode != ResultsPaneMode.Normal))
             RequestResultsDock(dock);
+    }
+
+    private void OnDockDragKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Escape || !_dockDragging)
+            return;
+        e.Handled = true;
+        var pointer = _dockPointer;
+        EndDockDrag();
+        pointer?.Capture(null);
     }
 
     /// <summary>스크린샷 하니스용 — 끄는 중의 미리 보기를 그대로 띄운다 (null 이면 닫는다).</summary>
@@ -159,9 +298,12 @@ public partial class QueryTabView
     private void EndDockDrag()
     {
         _dockDragStart = null;
+        _dockPointer = null;
         _dockDragging = false;
         _dockTarget = null;
         DockOverlay.IsVisible = false;
+        _dockKeyHost?.RemoveHandler(KeyDownEvent, OnDockDragKeyDown);
+        _dockKeyHost = null;
     }
 
     /// <summary>가장 가까운 가장자리 — 가운데 상자 안이면 null (놓으면 취소).</summary>
@@ -187,8 +329,8 @@ public partial class QueryTabView
         _dockTarget = zone;
         DockPreview.IsVisible = zone is not null;
         DockHint.Text = zone is { } z
-            ? $"놓으면 결과 창을 {DockName(z)}에 둡니다"
-            : "가장자리로 끌어 놓으세요 — 가운데에 놓으면 취소";
+            ? $"놓으면 결과 창을 {DockName(z)}에 둡니다 · Esc 취소"
+            : "가장자리로 끌어 놓으세요 — 가운데에 놓거나 Esc 면 취소";
         if (zone is not { } dock)
             return;
         var size = LayoutRoot.Bounds.Size;

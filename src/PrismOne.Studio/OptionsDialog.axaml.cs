@@ -55,6 +55,8 @@ public partial class OptionsDialog : Window
             WindowPlacements = _current.WindowPlacements,
             Isolation = _current.Isolation,
             ResultsDock = _current.ResultsDock,
+            ResultsSplitVertical = _current.ResultsSplitVertical,
+            ResultsSplitHorizontal = _current.ResultsSplitHorizontal,
         };
         options.Save();
         App.ApplyTheme(options.Theme);

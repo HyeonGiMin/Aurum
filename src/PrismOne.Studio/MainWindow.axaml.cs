@@ -415,7 +415,8 @@ public partial class MainWindow : Window
                 Item("위 (Top)", () => SetResultsDock(ResultsDock.Top)),
                 Item("왼쪽 (Left)", () => SetResultsDock(ResultsDock.Left)),
                 new NativeMenuItemSeparator(),
-                Item("결과 크게 보기 / 되돌리기 (⇧⌘M)", () => ActiveView?.ToggleResultsMaximized())),
+                Item("결과 크게 보기 / 되돌리기 (⇧⌘M)", () => ActiveView?.ToggleResultsMaximized()),
+                Item("결과 접기 / 펼치기 (⇧⌘F12)", () => ActiveView?.ToggleResultsHidden())),
             new NativeMenuItemSeparator(),
             Item("Toggle Dark Mode", () => OnMenuToggleTheme(this, args))));
         root.Items.Add(Sub("Tools",
@@ -560,6 +561,12 @@ public partial class MainWindow : Window
             // 결과 창 크게 보기 ↔ 되돌리기 (에디터 접기)
             e.Handled = true;
             ActiveView?.ToggleResultsMaximized();
+        }
+        else if (e.Key == Key.F12 && cmdOrCtrl && shift)
+        {
+            // 결과 접기 ↔ 펼치기 (에디터만 보기) — F12 (보기 전환) 보다 먼저 본다
+            e.Handled = true;
+            ActiveView?.ToggleResultsHidden();
         }
         else if (e.Key == Key.T && cmdOrCtrl && e.KeyModifiers.HasFlag(KeyModifiers.Alt))
         {

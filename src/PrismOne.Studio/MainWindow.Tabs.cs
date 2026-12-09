@@ -223,8 +223,9 @@ public partial class MainWindow
 
     private void TrackTab(TabItem item, QueryTabView view)
     {
-        view.ApplyResultsDock(_options.ResultsDock);
+        view.ApplyResultsDock(_options.ResultsDock, ResultsSplitFor(_options.ResultsDock));
         view.ResultsDockRequested += (_, dock) => SetResultsDock(dock);
+        view.ResultsSplitChanged += SetResultsSplit;
         view.ModifiedChanged += _ => RefreshTabState(item, view);
         // 툴팁은 올릴 때마다 새로 — 접속·파일이 그 사이 바뀌어도 맞게
         item.PointerEntered += (_, _) => ToolTip.SetTip(item, TabToolTip(view));
@@ -273,11 +274,31 @@ public partial class MainWindow
         if (!IsShotMode)
             _options.Save();
         foreach (var view in AllViews())
-            view.ApplyResultsDock(dock);
+            view.ApplyResultsDock(dock, ResultsSplitFor(dock));
         RefreshResultsDockMenu();
         StatusLabel.Text = $"결과 창을 {QueryTabView.DockName(dock)}에 둡니다";
     }
 
+    private double ResultsSplitFor(ResultsDock dock) =>
+        dock is ResultsDock.Bottom or ResultsDock.Top ? _options.ResultsSplitVertical : _options.ResultsSplitHorizontal;
+
+    /// <summary>한 탭에서 구분선을 옮기면 다른 탭도 같은 비율로 (탭을 옮겨 다녀도 화면이 흔들리지 않게).</summary>
+    private void SetResultsSplit(QueryTabView source, double ratio)
+    {
+        if (source.ResultsDock is ResultsDock.Bottom or ResultsDock.Top)
+            _options.ResultsSplitVertical = ratio;
+        else
+            _options.ResultsSplitHorizontal = ratio;
+        if (!IsShotMode)
+            _options.Save();
+        foreach (var view in AllViews())
+        {
+            if (!ReferenceEquals(view, source))
+                view.ApplyResultsDock(_options.ResultsDock, ratio);
+        }
+    }
+
+    private void OnMenuToggleResultsHidden(object? sender, RoutedEventArgs e) => ActiveView?.ToggleResultsHidden();
     private void RefreshResultsDockMenu()
     {
         ResultsBottomMenuItem.IsChecked = _options.ResultsDock == ResultsDock.Bottom;

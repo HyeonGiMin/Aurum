@@ -925,6 +925,7 @@ public partial class QueryTabView : UserControl
         }
 
         _executing = true;
+        RevealResults();
         _cts?.Cancel();
         _cts = new CancellationTokenSource();
         var ct = _cts.Token;
@@ -1197,6 +1198,7 @@ public partial class QueryTabView : UserControl
         }
 
         _executing = true;
+        RevealResults();
         _cts?.Cancel();
         _cts = new CancellationTokenSource();
         var ct = _cts.Token;
@@ -1621,6 +1623,7 @@ public partial class QueryTabView : UserControl
         InfoMessage = message;
         if (rows is not null) InfoRows = rows;
         if (time is not null) InfoTime = time;
+        UpdateResultSummary();
         InfoChanged?.Invoke(this);
     }
 }

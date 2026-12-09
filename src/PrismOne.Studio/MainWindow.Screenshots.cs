@@ -288,6 +288,10 @@ public partial class MainWindow
             await Task.Delay(500);
             SaveShot(this, System.IO.Path.Combine(dir, "shot_results_max.png"));
             ActiveView?.ToggleResultsMaximized();
+            ActiveView?.ToggleResultsHidden();
+            await Task.Delay(500);
+            SaveShot(this, System.IO.Path.Combine(dir, "shot_results_hidden.png"));
+            ActiveView?.ToggleResultsHidden();
 
             // 오른쪽 Ask 패널 — 두 탭의 빈 화면 / 진행 중 / 끝난 답 / 오류를 흉내 내 그린다 (Claude 호출 없음)
             OnMenuToggleAsk(this, new RoutedEventArgs());

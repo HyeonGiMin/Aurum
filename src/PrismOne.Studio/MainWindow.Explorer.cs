@@ -289,6 +289,7 @@ public partial class MainWindow
         RowsLabel.Text = view.InfoRows;
         TimeLabel.Text = view.InfoTime;
         UpdateTxState();
+        UpdateShowButton();   // 결과 머리 줄에서 Grid/Text/Log 를 바꿨을 수 있다
     }
 
     /// <summary>Golden 상태바의 Modified / Selected N records.</summary>
