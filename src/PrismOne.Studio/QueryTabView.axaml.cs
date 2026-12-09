@@ -152,6 +152,15 @@ public partial class QueryTabView : UserControl
     /// <summary>마지막으로 읽거나 쓴 때 파일의 수정 시각 (UTC) — 다른 곳에서 바뀌었는지 볼 때 쓴다.</summary>
     public DateTime? FileStamp { get; set; }
 
+    /// <summary>붙은 파일의 인코딩 — 저장할 때 그대로 쓴다 (CP949 스크립트를 UTF-8 로 바꿔 버리지 않게).</summary>
+    public System.Text.Encoding? FileEncoding { get; set; }
+
+    /// <summary>고정된 탭 — "다른 탭 닫기" 류에서 빠진다.</summary>
+    public bool IsPinned { get; set; }
+
+    /// <summary>되살린 전용 접속 탭 — 로그온하면 공유 접속 대신 전용 접속을 연다.</summary>
+    public bool WantsPrivateSession { get; set; }
+
     /// <summary><see cref="IsModified"/> 가 바뀔 때 — 탭 이름 옆 ● 표시용.</summary>
     public event Action<QueryTabView>? ModifiedChanged;
 

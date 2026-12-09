@@ -23,7 +23,8 @@ public sealed record SavedConnection(
     string? Category = null,
     string? Comment = null,
     DbKind Kind = DbKind.PostgreSql,
-    SshOptions? Ssh = null)
+    SshOptions? Ssh = null,
+    ConnectionColor Color = ConnectionColor.None)
 {
     /// <summary>Login List 의 Type 컬럼 표기. JSON 에는 저장되지 않는 계산 값.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
@@ -159,7 +160,8 @@ public static class ConnectionStore
             prior?.Category,
             prior?.Comment,
             profile.Kind,
-            profile.Ssh));
+            profile.Ssh,
+            profile.Color));
         if (list.Count > MaxEntries)
             list.RemoveRange(MaxEntries, list.Count - MaxEntries);
         Save(list);

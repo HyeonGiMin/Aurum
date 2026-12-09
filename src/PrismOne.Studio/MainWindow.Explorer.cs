@@ -261,7 +261,7 @@ public partial class MainWindow
     private async Task CloseOtherTabsAsync()
     {
         var keep = QueryTabs.SelectedItem;
-        foreach (var tab in _tabs.Where(t => !ReferenceEquals(t, keep)).ToList())
+        foreach (var tab in _tabs.Where(t => !ReferenceEquals(t, keep) && !IsPinned(t)).ToList())
         {
             if (tab.Content is QueryTabView view)
                 await TryCloseTabAsync(tab, view);

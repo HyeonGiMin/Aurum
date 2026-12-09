@@ -3,7 +3,9 @@ using System.Text.Json;
 namespace PrismOne.Db.Core;
 
 /// <summary>다시 열 수 있게 기억해 두는 Query 탭 하나 (세션 복원 · 닫은 탭 다시 열기).</summary>
-public sealed record SessionTab(string Title, string Sql, string? FilePath = null, bool IsModified = false);
+public sealed record SessionTab(
+    string Title, string Sql, string? FilePath = null, bool IsModified = false, bool IsPrivate = false,
+    bool IsPinned = false);
 
 /// <summary>
 /// 앱을 껐다 켜도 Query 탭이 그대로 돌아오게 하는 저장소 (VS Code 의 hot exit 와 같은 생각) —

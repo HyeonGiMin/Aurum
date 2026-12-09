@@ -22,6 +22,8 @@ public partial class MainWindow
     private const double TabDragThreshold = 6;
     private const int MaxClosedTabs = 20;
     private const int MaxTabTitleLength = 100;
+    private static readonly TimeSpan StopStatementTimeout = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan TabStateInterval = TimeSpan.FromMilliseconds(500);
 
     /// <summary>이름을 고치는 중인 탭 — 그 동안 창 단축키(Shift+Enter 실행 등)를 막는다.</summary>
     private TabItem? _renamingTab;
@@ -29,6 +31,8 @@ public partial class MainWindow
     private string _renamingOldName = "";
     /// <summary>닫은 탭 (마지막이 가장 최근) — Reopen Closed Tab.</summary>
     private readonly List<SessionTab> _closedTabs = [];
+    /// <summary>닫는 중(확인 창이 떠 있는) 탭 — Ctrl+W 연타나 "다른 탭 닫기"와 겹쳐 두 번 닫지 않게.</summary>
+    private readonly HashSet<TabItem> _closingTabs = [];
     private TabItem? _dragTab;
     private Point _dragStart;
 
@@ -39,6 +43,17 @@ public partial class MainWindow
         QueryTabs.AddHandler(PointerMovedEvent, OnQueryTabsPointerMoved, RoutingStrategies.Bubble, handledEventsToo: true);
         QueryTabs.AddHandler(PointerReleasedEvent, (_, _) => _dragTab = null, RoutingStrategies.Bubble, handledEventsToo: true);
         HookTabFiles();
+        // 탭 머리의 실행 중·오류·TX·접속 색 표시 — 바뀌는 곳이 여럿이라 짧게 훑는다 (탭 수만큼의 속성 읽기)
+        var states = new DispatcherTimer { Interval = TabStateInterval };
+        states.Tick += (_, _) =>
+        {
+            foreach (var tab in _tabs)
+            {
+                if (tab.Content is QueryTabView view)
+                    RefreshTabState(tab, view);
+            }
+        };
+        states.Start();
     }
 
     /// <summary>
@@ -136,6 +151,7 @@ public partial class MainWindow
 
         Add("Rename Tab…", () => BeginRenameTab(item));
         Add("Duplicate Tab", () => _ = DuplicateTabAsync(item, view));
+        Add(view.IsPinned ? "Unpin Tab" : "Pin Tab", () => TogglePin(item, view));
         flyout.Items.Add(new Separator());
         Add(hasFile ? "Save Script" : "Save Script…", () => _ = SaveTabAsync(item, view, saveAs: false),
             gesture: new KeyGesture(Key.S, KeyModifiers.Control));
@@ -146,7 +162,8 @@ public partial class MainWindow
         Add("Close Tab", () => _ = TryCloseTabAsync(item, view), gesture: new KeyGesture(Key.W, KeyModifiers.Control));
         Add("Close Other Tabs", () => _ = CloseOtherTabsAsync(), enabled: _tabs.Count > 1);
         Add("Close Tabs to the Right", () => _ = CloseTabsToRightAsync(item), enabled: index >= 0 && index < _tabs.Count - 1);
-        Add(ReopenClosedTabHeader(), () => _ = ReopenClosedTabAsync(), enabled: _closedTabs.Count > 0);
+        Add(ReopenClosedTabHeader(), () => _ = ReopenClosedTabAsync(), enabled: _closedTabs.Count > 0,
+            gesture: new KeyGesture(Key.T, KeyModifiers.Control | KeyModifiers.Alt));
         flyout.ShowAt(item, showAtPointer: true);
     }
 
@@ -211,27 +228,76 @@ public partial class MainWindow
         RefreshTabState(item, view);
     }
 
-    /// <summary>탭 이름 옆 ● (파일에 붙은 탭이 저장 뒤 바뀌었을 때).</summary>
+    /// <summary>
+    /// 탭 머리 표시 — ● 저장 안 됨 · 📌 고정 · 실행 중 점 · ! 오류 · TX 커밋 안 한 트랜잭션 ·
+    /// 접속 색 띠 (로그온 창에서 고른 색).
+    /// </summary>
     private void RefreshTabState(TabItem item, QueryTabView view)
     {
         item.Classes.Set("dirty", HasUnsavedFile(view));
+        item.Classes.Set("pinned", view.IsPinned);
+        item.Classes.Set("running", view.IsExecuting);
+        item.Classes.Set("failed", !view.IsExecuting && view.LastError is not null);
+        item.Classes.Set("tx", view.InTransaction);
+        var color = view.IsConnected ? view.SessionProfile?.Color ?? ConnectionColor.None : ConnectionColor.None;
+        foreach (var each in ConnectionColors)
+            item.Classes.Set($"conn{each}", each == color);
         if (ReferenceEquals(view, ActiveView))
             ModifiedLabel.Text = view.IsModified ? "Modified" : "";
     }
 
+    private static readonly ConnectionColor[] ConnectionColors =
+        [.. Enum.GetValues<ConnectionColor>().Where(c => c != ConnectionColor.None)];
+
+    private void TogglePin(TabItem item, QueryTabView view)
+    {
+        view.IsPinned = !view.IsPinned;
+        // 고정한 탭은 왼쪽 고정 무리의 끝으로, 푼 탭은 그 무리 바로 뒤로
+        var from = _tabs.IndexOf(item);
+        var to = _tabs.Count(t => !ReferenceEquals(t, item) && t.Content is QueryTabView { IsPinned: true });
+        if (from >= 0 && from != to)
+        {
+            _tabs.Move(from, to);
+            QueryTabs.SelectedItem = item;
+        }
+        RefreshTabState(item, view);
+    }
+
+    private static bool IsPinned(TabItem item) => item.Content is QueryTabView { IsPinned: true };
+
+    /// <summary>Ctrl+1…8 = 그 번호의 탭, Ctrl+9 = 마지막 탭 (브라우저와 같게).</summary>
+    private void SelectTabByNumber(int number)
+    {
+        if (_tabs.Count == 0)
+            return;
+        var index = number == 9 ? _tabs.Count - 1 : number - 1;
+        if (index < _tabs.Count)
+            QueryTabs.SelectedIndex = index;
+    }
+
+    private static int? TabNumberKey(Key key) => key switch
+    {
+        >= Key.D1 and <= Key.D9 => key - Key.D0,
+        >= Key.NumPad1 and <= Key.NumPad9 => key - Key.NumPad0,
+        _ => null,
+    };
+
     private static string TabToolTip(QueryTabView view)
     {
-        var file = view.FilePath ?? "파일 없음 — Ctrl+S 로 저장";
+        var encoding = view.FileEncoding is { } enc ? $"  ({ScriptFile.Label(enc)})" : "";
+        var file = view.FilePath is { } path ? path + encoding : "파일 없음 — Ctrl+S 로 저장";
         var session = view.IsConnected
             ? $"{view.SessionDisplayName}{(view.IsPrivateSession ? " (전용 접속)" : "")}"
-            : "접속 안 됨";
-        return $"{file}\n접속: {session}\n더블클릭 이름 바꾸기 · 우클릭 메뉴 · 끌어서 순서 바꾸기";
+            : view.WantsPrivateSession ? "로그온하면 전용 접속으로 붙습니다" : "접속 안 됨";
+        var state = view.IsExecuting ? "\n실행 중" : view.InTransaction ? "\n커밋 안 한 트랜잭션이 있습니다 (TX)" : "";
+        return $"{file}\n접속: {session}{state}\n더블클릭 이름 바꾸기 · 우클릭 메뉴 · 끌어서 순서 바꾸기";
     }
 
     // ---------- 복제 · 닫기 · 다시 열기 ----------
 
     private SessionTab Snapshot(TabItem item, QueryTabView view) =>
-        new(TabTitle(item, "Query"), view.GetSql(), view.FilePath, view.IsModified);
+        new(TabTitle(item, "Query"), view.GetSql(), view.FilePath, view.IsModified,
+            view.IsPrivateSession || view.WantsPrivateSession, view.IsPinned);
 
     private async Task DuplicateTabAsync(TabItem item, QueryTabView view)
     {
@@ -247,13 +313,22 @@ public partial class MainWindow
     /// </summary>
     private async Task<bool> TryCloseTabAsync(TabItem item, QueryTabView view)
     {
-        if (HasUnsavedFile(view))
+        if (!_closingTabs.Add(item))
+            return false;
+        try
         {
-            QueryTabs.SelectedItem = item;
-            var name = System.IO.Path.GetFileName(view.FilePath);
-            if (!await ConfirmAsync($"'{name}' 의 변경 내용을 저장하지 않았습니다.\n저장하지 않고 닫을까요?"))
-                return false;
+            return await CloseConfirmedTabAsync(item, view);
         }
+        finally
+        {
+            _closingTabs.Remove(item);
+        }
+    }
+
+    private async Task<bool> CloseConfirmedTabAsync(TabItem item, QueryTabView view)
+    {
+        if (!await ConfirmCloseTabAsync(item, view))
+            return false;
         if (view.FilePath is not null || !string.IsNullOrWhiteSpace(view.GetSql()))
         {
             _closedTabs.Add(Snapshot(item, view));
@@ -264,12 +339,82 @@ public partial class MainWindow
         return true;
     }
 
+    /// <summary>닫으면 잃는 것이 있으면 묻는다 — 실행 중인 쿼리, 전용 접속의 커밋 안 한 트랜잭션, 저장 안 한 파일.</summary>
+    private async Task<bool> ConfirmCloseTabAsync(TabItem item, QueryTabView view)
+    {
+        var title = TabTitle(item, "Query");
+        if (view.IsExecuting)
+        {
+            QueryTabs.SelectedItem = item;
+            var txNote = view.InTransaction ? $"\n{AbortedTransactionNote}" : "";
+            if (!await ConfirmAsync($"'{title}' 에서 쿼리가 실행 중입니다.{txNote}\n중단하고 닫을까요?"))
+                return false;
+            view.Cancel();
+        }
+        // 공유 접속의 트랜잭션은 탭을 닫아도 남는다 (다른 탭에서 커밋·롤백). 전용 접속은 탭과 함께 끊겨 롤백된다.
+        if (view.IsPrivateSession && view.InTransaction)
+        {
+            QueryTabs.SelectedItem = item;
+            if (!await ResolveTransactionsAsync([view],
+                    $"'{title}' 의 전용 접속에 커밋하지 않은 변경이 있습니다.\n그냥 닫으면 롤백됩니다.", "닫기"))
+                return false;
+        }
+        if (HasUnsavedFile(view))
+        {
+            QueryTabs.SelectedItem = item;
+            var name = System.IO.Path.GetFileName(view.FilePath);
+            if (!await ConfirmAsync($"'{name}' 의 변경 내용을 저장하지 않았습니다.\n저장하지 않고 닫을까요?"))
+                return false;
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// 커밋 / 롤백 / 취소 를 묻고 그대로 한다 (Golden 의 닫기 전 Commit 확인).
+    /// 고른 뒤에도 트랜잭션이 남으면 (실패·아직 실행 중) false — 닫지 않는다.
+    /// </summary>
+    private async Task<bool> ResolveTransactionsAsync(IReadOnlyList<QueryTabView> owners, string message, string action)
+    {
+        var choice = await ConfirmDialog.ChoiceAsync(this, message, $"커밋 후 {action}", $"롤백 후 {action}", "취소");
+        if (choice is not (0 or 1))
+            return false;
+        // 같은 세션을 쓰는 탭의 문장·커서가 남아 있으면 커밋·롤백이 거부된다 — 먼저 멈추고 닫는다.
+        // 공유 접속은 그 접속에 붙은 탭 모두, 전용 접속은 그 탭만.
+        var sharing = owners.Any(o => !o.IsPrivateSession) ? AllViews().Where(v => !v.IsPrivateSession) : [];
+        foreach (var view in owners.Where(o => o.IsPrivateSession).Concat(sharing).Distinct())
+        {
+            if (!await view.StopStatementAsync(StopStatementTimeout))
+            {
+                StatusLabel.Text = $"쿼리가 {StopStatementTimeout.TotalSeconds:0}초 안에 멈추지 않아 {action}하지 않았습니다 — Stop 뒤 다시 시도하세요";
+                return false;
+            }
+        }
+        foreach (var owner in owners)
+        {
+            if (choice == 0)
+                await owner.CommitAsync();
+            else
+                await owner.RollbackAsync();
+        }
+        if (owners.FirstOrDefault(o => o.InTransaction) is not { } stuck)
+            return true;
+        StatusLabel.Text = $"{(choice == 0 ? "커밋" : "롤백")}하지 못해 {action}하지 않았습니다 — {stuck.InfoMessage}";
+        return false;
+    }
+
+    /// <summary>
+    /// PostgreSQL 은 문장이 실패·중단되면 그 트랜잭션 전체를 실패로 둔다 (Aurum 은 세이브포인트를 쓰지 않는다) —
+    /// 그 뒤의 커밋은 롤백이 된다.
+    /// </summary>
+    private const string AbortedTransactionNote =
+        "커밋 안 한 트랜잭션이 있습니다. 문장을 중단하면 PostgreSQL 은 그 트랜잭션을 커밋하지 못하고 롤백합니다.";
+
     private async Task CloseTabsToRightAsync(TabItem anchor)
     {
         var index = _tabs.IndexOf(anchor);
         if (index < 0)
             return;
-        foreach (var tab in _tabs.Skip(index + 1).ToList())
+        foreach (var tab in _tabs.Skip(index + 1).Where(t => !IsPinned(t)).ToList())
         {
             if (tab.Content is QueryTabView view)
                 await TryCloseTabAsync(tab, view);
@@ -293,9 +438,15 @@ public partial class MainWindow
     /// <summary>기억해 둔 탭을 되살린다 — 파일이 있으면 디스크 내용과 같을 때만 "저장됨".</summary>
     private async Task<QueryTabView> RestoreTabAsync(SessionTab tab)
     {
-        var view = await NewTabAsync(null, tab.Title, tab.Sql);
+        // 전용 접속 탭: 이미 로그온했으면 바로 전용 접속, 아니면 로그온할 때 연다
+        var connectNow = tab.IsPrivate && _profile is not null;
+        var view = await NewTabAsync(connectNow ? _profile : null, tab.Title, tab.Sql, connectNow);
+        view.WantsPrivateSession = tab.IsPrivate && !connectNow;
+        view.IsPinned = tab.IsPinned;
         if (tab.FilePath is { } path)
             AttachFileSnapshot(view, path, tab.Sql);
+        if (_tabs.FirstOrDefault(t => ReferenceEquals(t.Content, view)) is { } item)
+            RefreshTabState(item, view);
         return view;
     }
 }

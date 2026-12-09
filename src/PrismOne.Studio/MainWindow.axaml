@@ -20,7 +20,7 @@
         <Separator/>
         <MenuItem Header="Open Script…" InputGesture="Ctrl+O" Click="OnMenuOpen"/>
         <MenuItem Name="RecentScriptsMenu" Header="Recent Scripts"/>
-        <MenuItem Header="Reopen Closed Tab" Click="OnMenuReopenClosedTab"/>
+        <MenuItem Header="Reopen Closed Tab" InputGesture="Ctrl+Alt+T" Click="OnMenuReopenClosedTab"/>
         <MenuItem Header="Save Script" InputGesture="Ctrl+S" Click="OnMenuSave"/>
         <MenuItem Header="Save Script As…" Click="OnMenuSaveAs"/>
         <Separator/>
@@ -495,13 +495,65 @@
             <Setter Property="HeaderTemplate">
               <DataTemplate x:DataType="x:String">
                 <StackPanel Orientation="Horizontal" Spacing="6">
+                  <Border Classes="connStripe" Width="3" Height="14" CornerRadius="1.5" IsVisible="False"
+                          VerticalAlignment="Center"/>
+                  <TextBlock Classes="pinMark" Text="📌" FontSize="10" IsVisible="False"
+                             VerticalAlignment="Center"/>
                   <TextBlock Text="{Binding}" VerticalAlignment="Center"/>
+                  <Ellipse Classes="runMark" Width="7" Height="7" IsVisible="False" VerticalAlignment="Center"/>
+                  <TextBlock Classes="failMark" Text="!" FontSize="12" FontWeight="Bold" IsVisible="False"
+                             VerticalAlignment="Center"/>
+                  <Border Classes="txMark" CornerRadius="3" Padding="3,0" IsVisible="False" VerticalAlignment="Center">
+                    <TextBlock Text="TX" FontSize="9" FontWeight="SemiBold" Foreground="#5A4300"/>
+                  </Border>
                   <TextBlock Classes="dirtyMark" Text="●" FontSize="9" IsVisible="False"
-                             VerticalAlignment="Center" ToolTip.Tip="저장하지 않은 변경"/>
+                             VerticalAlignment="Center"/>
                   <Button Classes="tabClose" Content="✕" ToolTip.Tip="Close Tab (Ctrl+W)"/>
                 </StackPanel>
               </DataTemplate>
             </Setter>
+          </Style>
+          <!-- 접속 색 띠 (로그온 창에서 고른 색) -->
+          <Style Selector="TabItem.connRed Border.connStripe">
+            <Setter Property="IsVisible" Value="True"/>
+            <Setter Property="Background" Value="#D9433B"/>
+          </Style>
+          <Style Selector="TabItem.connOrange Border.connStripe">
+            <Setter Property="IsVisible" Value="True"/>
+            <Setter Property="Background" Value="#E08A1E"/>
+          </Style>
+          <Style Selector="TabItem.connGreen Border.connStripe">
+            <Setter Property="IsVisible" Value="True"/>
+            <Setter Property="Background" Value="#3E9A4F"/>
+          </Style>
+          <Style Selector="TabItem.connBlue Border.connStripe">
+            <Setter Property="IsVisible" Value="True"/>
+            <Setter Property="Background" Value="#3E76B5"/>
+          </Style>
+          <Style Selector="TabItem.pinned TextBlock.pinMark">
+            <Setter Property="IsVisible" Value="True"/>
+          </Style>
+          <!-- 실행 중 (깜빡이는 점) · 오류 (!) · 커밋 안 한 트랜잭션 (TX) -->
+          <Style Selector="Ellipse.runMark">
+            <Setter Property="Fill" Value="{DynamicResource PlugBlueBrush}"/>
+          </Style>
+          <Style Selector="TabItem.running Ellipse.runMark">
+            <Setter Property="IsVisible" Value="True"/>
+            <Style.Animations>
+              <Animation Duration="0:0:1" IterationCount="Infinite">
+                <KeyFrame Cue="0%"><Setter Property="Opacity" Value="1"/></KeyFrame>
+                <KeyFrame Cue="50%"><Setter Property="Opacity" Value="0.25"/></KeyFrame>
+                <KeyFrame Cue="100%"><Setter Property="Opacity" Value="1"/></KeyFrame>
+              </Animation>
+            </Style.Animations>
+          </Style>
+          <Style Selector="TabItem.failed TextBlock.failMark">
+            <Setter Property="IsVisible" Value="True"/>
+            <Setter Property="Foreground" Value="{DynamicResource ErrorRedBrush}"/>
+          </Style>
+          <Style Selector="TabItem.tx Border.txMark">
+            <Setter Property="IsVisible" Value="True"/>
+            <Setter Property="Background" Value="#F5D565"/>
           </Style>
           <!-- 파일에 붙은 탭이 저장 뒤 바뀌면 ● -->
           <Style Selector="TabItem.dirty TextBlock.dirtyMark">

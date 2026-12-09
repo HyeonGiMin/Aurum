@@ -21,6 +21,7 @@ public sealed class TabSessionTests : IDisposable
             [
                 new SessionTab("Query 1", "select 1"),
                 new SessionTab("report.sql", "select 2", @"C:\scripts\report.sql", IsModified: true),
+                new SessionTab("Private 3", "select 3", IsPrivate: true, IsPinned: true),
             ],
             ActiveIndex = 1,
             RecentFiles = [@"C:\scripts\report.sql"],

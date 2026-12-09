@@ -23,7 +23,8 @@ public sealed record ConnectionProfile(
     string Password,
     bool ReadOnly = false,
     DbKind Kind = DbKind.PostgreSql,
-    SshOptions? Ssh = null)
+    SshOptions? Ssh = null,
+    ConnectionColor Color = ConnectionColor.None)
 {
     public static ConnectionProfile Default { get; } =
         new("localhost", 5432, "prismone", "postgres", "");
@@ -82,4 +83,22 @@ public sealed record ConnectionProfile(
         await conn.OpenAsync(ct);
         return conn;
     }
+}
+
+/// <summary>
+/// 접속에 붙이는 색 — 그 접속을 쓰는 Query 탭에 띠로 보여 운영 DB 에서의 실수를 줄인다.
+/// 기본은 없음. 이름(Red 등)으로 저장한다.
+/// </summary>
+[System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter<ConnectionColor>))]
+public enum ConnectionColor
+{
+    None,
+    /// <summary>운영</summary>
+    Red,
+    /// <summary>스테이징</summary>
+    Orange,
+    /// <summary>개발</summary>
+    Green,
+    /// <summary>테스트</summary>
+    Blue,
 }

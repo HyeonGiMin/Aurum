@@ -41,9 +41,19 @@
                      HorizontalAlignment="Stretch"
                      PlaceholderText="host[:port]/database"/>
         </Grid>
-        <StackPanel Orientation="Horizontal" Spacing="18" Margin="88,6,0,0">
+        <StackPanel Orientation="Horizontal" Spacing="12" Margin="88,6,0,0">
           <CheckBox Name="ReadOnlyBox" Content="Read Only" FontSize="13"/>
-          <TextBlock Text="비밀번호는 암호화되어 저장됩니다" FontSize="12" Opacity="0.6" VerticalAlignment="Center"/>
+          <!-- 접속 색 — 이 접속을 쓰는 Query 탭에 띠로 보인다 (운영 DB 실수 방지) -->
+          <ComboBox Name="ColorCombo" FontSize="12.5" MinWidth="120" VerticalAlignment="Center"
+                    ToolTip.Tip="이 접속을 쓰는 Query 탭에 색 띠를 붙입니다 — 운영 DB 는 빨강을 권합니다">
+            <ComboBoxItem>색 없음</ComboBoxItem>
+            <ComboBoxItem Foreground="#D9433B">● 운영</ComboBoxItem>
+            <ComboBoxItem Foreground="#E08A1E">● 스테이징</ComboBoxItem>
+            <ComboBoxItem Foreground="#3E9A4F">● 개발</ComboBoxItem>
+            <ComboBoxItem Foreground="#3E76B5">● 테스트</ComboBoxItem>
+          </ComboBox>
+          <TextBlock Text="비밀번호는 암호화 저장" FontSize="12" Opacity="0.6" VerticalAlignment="Center"
+                     TextTrimming="CharacterEllipsis" ToolTip.Tip="비밀번호는 암호화되어 저장됩니다"/>
         </StackPanel>
         <!-- DataGrip 의 SSH tunnel. 켜면 Database 칸의 주소를 **점프 호스트에서 본** 주소로 해석한다 -->
         <StackPanel Orientation="Horizontal" Spacing="12" Margin="88,2,0,0">

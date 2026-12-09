@@ -228,7 +228,18 @@ public partial class MainWindow : Window
         if (orphans.Count > 0)
         {
             foreach (var view in orphans)
-                view.AttachSession(_sharedSession);
+            {
+                // 되살린 전용 접속 탭은 다시 전용 접속으로
+                if (view.WantsPrivateSession)
+                {
+                    view.WantsPrivateSession = false;
+                    await view.ConnectPrivateAsync(profile);
+                }
+                else
+                {
+                    view.AttachSession(_sharedSession);
+                }
+            }
             orphans[0].FocusEditor();
         }
         else
@@ -321,6 +332,9 @@ public partial class MainWindow : Window
         }
         var args = new RoutedEventArgs();
 
+        var recentScripts = Sub("Recent Scripts");
+        _nativeRecentMenu = recentScripts.Menu;
+        RebuildNativeRecentMenu();
         var root = new NativeMenu();
         root.Items.Add(Sub("File",
             Item("New Query Tab (⌘T)", () => OnMenuNewTab(this, args)),
@@ -328,7 +342,8 @@ public partial class MainWindow : Window
             Item("Close Tab (⌘W)", () => OnMenuCloseTab(this, args)),
             new NativeMenuItemSeparator(),
             Item("Open Script… (⌘O)", () => OnMenuOpen(this, args)),
-            Item("Reopen Closed Tab", () => OnMenuReopenClosedTab(this, args)),
+            recentScripts,
+            Item("Reopen Closed Tab (⌥⌘T)", () => OnMenuReopenClosedTab(this, args)),
             Item("Save Script (⌘S)", () => OnMenuSave(this, args)),
             Item("Save Script As…", () => OnMenuSaveAs(this, args)),
             new NativeMenuItemSeparator(),
@@ -532,6 +547,18 @@ public partial class MainWindow : Window
                 e.Handled = true;
                 _ = view.FetchAllAsync();
             }
+        }
+        else if (e.Key == Key.T && cmdOrCtrl && e.KeyModifiers.HasFlag(KeyModifiers.Alt))
+        {
+            // 닫은 탭 다시 열기 (Ctrl+Shift+T 는 Golden 의 Private Tab 이라 Alt 를 쓴다)
+            e.Handled = true;
+            _ = ReopenClosedTabAsync();
+        }
+        else if (cmdOrCtrl && !shift && !e.KeyModifiers.HasFlag(KeyModifiers.Alt) && TabNumberKey(e.Key) is { } tabNumber)
+        {
+            // Ctrl+1…8 = 그 번호의 탭, Ctrl+9 = 마지막 탭
+            e.Handled = true;
+            SelectTabByNumber(tabNumber);
         }
         else if ((e.Key == Key.T || e.Key == Key.N) && cmdOrCtrl)
         {

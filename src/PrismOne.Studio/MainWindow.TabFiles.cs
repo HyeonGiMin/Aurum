@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
@@ -20,7 +21,6 @@ namespace PrismOne.Studio;
 /// </summary>
 public partial class MainWindow
 {
-    private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
     private static readonly TimeSpan SessionAutosaveInterval = TimeSpan.FromSeconds(30);
 
     /// <summary>스크린샷 하니스는 사용자 파일(세션)을 읽지도 쓰지도 않는다.</summary>
@@ -31,6 +31,7 @@ public partial class MainWindow
     private bool _closeConfirmed;
     private bool _closePrompting;       // 종료 확인 창이 떠 있는 동안 ✕ 를 또 눌러도 창이 겹치지 않게
     private bool _checkingExternalChanges;
+    private NativeMenu? _nativeRecentMenu;   // macOS 네이티브 메뉴바의 File > Recent Scripts
 
     private void HookTabFiles()
     {
@@ -89,10 +90,12 @@ public partial class MainWindow
         }
         try
         {
-            var sql = await File.ReadAllTextAsync(path);
-            var view = await NewTabAsync(null, Path.GetFileName(path), sql);
-            AttachTabFile(view, path, saved: true);
+            var script = await ScriptFile.ReadAsync(path);
+            var view = await NewTabAsync(null, Path.GetFileName(path), script.Text);
+            AttachTabFile(view, path, saved: true, script.Encoding);
             RememberRecent(path);
+            if (script.Encoding.CodePage != ScriptFile.Utf8NoBom.CodePage)
+                StatusLabel.Text = $"{Path.GetFileName(path)} — {ScriptFile.Label(script.Encoding)} 로 읽었습니다 (저장도 같은 인코딩으로)";
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -108,9 +111,11 @@ public partial class MainWindow
             OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase);
 
     /// <summary>탭을 파일에 붙인다. saved 면 지금 내용을 저장된 상태로 본다.</summary>
-    private void AttachTabFile(QueryTabView view, string? path, bool saved)
+    private void AttachTabFile(QueryTabView view, string? path, bool saved, Encoding? encoding = null)
     {
         view.FilePath = path;
+        if (encoding is not null)
+            view.FileEncoding = encoding;
         view.FileStamp = path is not null && File.Exists(path) ? File.GetLastWriteTimeUtc(path) : null;
         if (saved)
             view.MarkSaved();
@@ -123,16 +128,16 @@ public partial class MainWindow
     /// <summary>되살린 탭(세션·워크스페이스·닫은 탭) — SQL 이 디스크 파일과 같을 때만 "저장됨", 다르면 ● 로 남긴다.</summary>
     private void AttachFileSnapshot(QueryTabView view, string path, string sql)
     {
-        bool sameAsDisk;
+        ScriptText? disk;
         try
         {
-            sameAsDisk = File.Exists(path) && File.ReadAllText(path) == sql;
+            disk = File.Exists(path) ? ScriptFile.Read(path) : null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            sameAsDisk = false;   // 못 읽으면 바뀐 것으로 본다 — 저장하면 다시 쓴다
+            disk = null;   // 못 읽으면 바뀐 것으로 본다 — 저장하면 다시 쓴다
         }
-        AttachTabFile(view, path, saved: sameAsDisk);
+        AttachTabFile(view, path, saved: disk?.Text == sql, disk?.Encoding);
     }
 
     private void AttachWorkspaceFile(QueryTabView view, WorkspaceTab tab)
@@ -152,8 +157,9 @@ public partial class MainWindow
         {
             if (!saveAs && view.FilePath is { } path)
             {
-                await File.WriteAllTextAsync(path, view.GetSql(), Utf8NoBom);
-                CompleteSave(item, view, path, Path.GetFileName(path), rename: false);
+                var encoding = EncodingForSave(view);
+                await ScriptFile.WriteAsync(path, view.GetSql(), encoding);
+                CompleteSave(item, view, path, Path.GetFileName(path), rename: false, encoding);
                 return true;
             }
 
@@ -169,10 +175,10 @@ public partial class MainWindow
             });
             if (file is null)
                 return false;
+            var newEncoding = EncodingForSave(view);
             await using (var stream = await file.OpenWriteAsync())
-            await using (var writer = new StreamWriter(stream, Utf8NoBom))
-                await writer.WriteAsync(view.GetSql());
-            CompleteSave(item, view, file.TryGetLocalPath(), file.Name, rename: true);
+                await stream.WriteAsync(ScriptFile.Encode(view.GetSql(), newEncoding));
+            CompleteSave(item, view, file.TryGetLocalPath(), file.Name, rename: true, newEncoding);
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -183,9 +189,22 @@ public partial class MainWindow
         }
     }
 
-    private void CompleteSave(TabItem item, QueryTabView view, string? path, string fileName, bool rename)
+    /// <summary>
+    /// 원래 인코딩으로 저장한다. 원래 인코딩(CP949 등)이 지금 글을 다 담지 못하면 UTF-8 로 바꾸고 알린다 —
+    /// 그대로 쓰면 그 글자들이 '?' 로 조용히 바뀐다.
+    /// </summary>
+    private Encoding EncodingForSave(QueryTabView view)
     {
-        AttachTabFile(view, path, saved: true);
+        var original = view.FileEncoding ?? ScriptFile.Utf8NoBom;
+        var chosen = ScriptFile.EncodingForSave(view.GetSql(), original);
+        if (chosen.CodePage != original.CodePage)
+            Toast.Show(this, "UTF-8 로 저장", $"{ScriptFile.Label(original)} 로 담을 수 없는 글자가 있어 인코딩을 바꿨습니다");
+        return chosen;
+    }
+
+    private void CompleteSave(TabItem item, QueryTabView view, string? path, string fileName, bool rename, Encoding encoding)
+    {
+        AttachTabFile(view, path, saved: true, encoding);
         if (rename)
             item.Header = fileName;
         if (path is not null)
@@ -245,6 +264,7 @@ public partial class MainWindow
 
     private void RebuildRecentMenu()
     {
+        RebuildNativeRecentMenu();
         RecentScriptsMenu.Items.Clear();
         var recent = _tabSession.RecentFiles;
         if (recent.Count == 0)
@@ -269,6 +289,25 @@ public partial class MainWindow
             RebuildRecentMenu();
         };
         RecentScriptsMenu.Items.Add(clear);
+    }
+
+    /// <summary>macOS 네이티브 메뉴바에도 같은 목록 (인앱 메뉴가 숨겨져 있으므로).</summary>
+    private void RebuildNativeRecentMenu()
+    {
+        if (_nativeRecentMenu is not { } menu)
+            return;
+        menu.Items.Clear();
+        if (_tabSession.RecentFiles.Count == 0)
+        {
+            menu.Items.Add(new NativeMenuItem("(최근 스크립트 없음)") { IsEnabled = false });
+            return;
+        }
+        foreach (var path in _tabSession.RecentFiles)
+        {
+            var item = new NativeMenuItem(Path.GetFileName(path)) { ToolTip = path };
+            item.Click += async (_, _) => await OpenScriptPathAsync(path);
+            menu.Items.Add(item);
+        }
     }
 
     // ---------- 다른 곳에서 바뀐 파일 ----------
@@ -297,18 +336,20 @@ public partial class MainWindow
     {
         if (view.FilePath is not { } path || view.FileStamp is not { } stamp)
             return;
-        string disk;
+        ScriptText script;
         try
         {
             if (!File.Exists(path) || File.GetLastWriteTimeUtc(path) == stamp)
                 return;
             view.FileStamp = File.GetLastWriteTimeUtc(path);   // 한 번 바뀐 것은 한 번만 묻는다
-            disk = await File.ReadAllTextAsync(path);
+            script = await ScriptFile.ReadAsync(path);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             return;
         }
+        var disk = script.Text;
+        view.FileEncoding = script.Encoding;
         if (disk == view.GetSql())
         {
             view.MarkSaved();
@@ -386,9 +427,9 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// 끌 때 — 탭 복원이 켜져 있고 세션을 썼으면 묻지 않는다 (다음 실행에 그대로 돌아온다).
-    /// 아니면 잃게 되는 것이 있을 때 한 번 묻는다: 저장 안 한 파일 탭, 그리고 세션 저장이
-    /// 실패했다면 파일 없는 탭에 써 둔 SQL 까지.
+    /// 끌 때 묻는 것들 — 실행 중인 쿼리(중단), 커밋 안 한 트랜잭션(커밋 / 롤백 / 취소 — 그냥 끄면 롤백된다),
+    /// 그리고 잃게 되는 탭: 탭 복원이 켜져 있고 세션을 썼으면 없다 (다음 실행에 그대로 돌아온다).
+    /// 아니면 저장 안 한 파일 탭과, 세션 저장이 실패했다면 파일 없는 탭에 써 둔 SQL 까지.
     /// </summary>
     private async void OnMainWindowClosing(object? sender, WindowClosingEventArgs e)
     {
@@ -400,23 +441,35 @@ public partial class MainWindow
             return;
         }
         var sessionSaved = SaveSession();
-        if (sessionSaved && _options.RestoreTabsOnStartup)
-            return;
-        var lost = _tabs
-            .Where(t => t.Content is QueryTabView v
-                        && (HasUnsavedFile(v) || (!sessionSaved && v.FilePath is null && !string.IsNullOrWhiteSpace(v.GetSql()))))
-            .Select(t => TabTitle(t, "Query"))
-            .ToList();
-        if (lost.Count == 0)
+        var running = AllViews().Where(v => v.IsExecuting).ToList();
+        var owners = TransactionOwners();
+        var lost = sessionSaved && _options.RestoreTabsOnStartup ? [] : TabsLostOnExit(sessionSaved);
+        if (running.Count == 0 && owners.Count == 0 && lost.Count == 0)
             return;
         e.Cancel = true;
-        var list = string.Join(", ", lost.Take(5)) + (lost.Count > 5 ? " …" : "");
-        var why = sessionSaved ? "" : "\n(탭 세션을 저장하지 못해 다음 실행에 돌아오지 않습니다)";
         _closePrompting = true;
         try
         {
-            if (!await ConfirmAsync($"저장하지 않은 탭이 {lost.Count}개 있습니다: {list}{why}\n저장하지 않고 종료할까요?"))
+            if (running.Count > 0)
+            {
+                var txNote = owners.Count > 0 ? $"\n{AbortedTransactionNote}" : "";
+                if (!await ConfirmAsync($"실행 중인 쿼리가 {running.Count}개 있습니다.{txNote}\n중단하고 종료할까요?"))
+                    return;
+                foreach (var view in running)
+                    view.Cancel();
+            }
+            if (owners.Count > 0
+                && !await ResolveTransactionsAsync(owners,
+                    $"커밋하지 않은 트랜잭션이 있습니다 ({string.Join(", ", owners.Select(o => o.SessionDisplayName).Distinct())}).\n" +
+                    "그냥 종료하면 롤백됩니다.", "종료"))
                 return;
+            if (lost.Count > 0)
+            {
+                var list = string.Join(", ", lost.Take(5)) + (lost.Count > 5 ? " …" : "");
+                var why = sessionSaved ? "" : "\n(탭 세션을 저장하지 못해 다음 실행에 돌아오지 않습니다)";
+                if (!await ConfirmAsync($"저장하지 않은 탭이 {lost.Count}개 있습니다: {list}{why}\n저장하지 않고 종료할까요?"))
+                    return;
+            }
         }
         finally
         {
@@ -425,4 +478,18 @@ public partial class MainWindow
         _closeConfirmed = true;
         Close();
     }
+
+    /// <summary>트랜잭션을 연 접속마다 탭 하나 — 공유 접속은 여러 탭이 한 세션이라 한 번만.</summary>
+    private List<QueryTabView> TransactionOwners()
+    {
+        var owners = AllViews().Where(v => v.IsPrivateSession && v.InTransaction).ToList();
+        if (AllViews().FirstOrDefault(v => !v.IsPrivateSession && v.InTransaction) is { } shared)
+            owners.Add(shared);
+        return owners;
+    }
+
+    private List<string> TabsLostOnExit(bool sessionSaved) =>
+        [.. _tabs.Where(t => t.Content is QueryTabView v
+                             && (HasUnsavedFile(v) || (!sessionSaved && v.FilePath is null && !string.IsNullOrWhiteSpace(v.GetSql()))))
+                 .Select(t => TabTitle(t, "Query"))];
 }

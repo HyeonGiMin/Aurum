@@ -48,4 +48,54 @@ public static class ConfirmDialog
         await dialog.ShowDialog(owner);
         return result;
     }
+
+    /// <summary>
+    /// 여러 갈래 중 하나 (예: 커밋 / 롤백 / 취소) — 고른 단추의 번호, 창을 그냥 닫으면 -1.
+    /// 마지막 단추가 Esc(취소)다. 실수로 Enter 를 눌러 커밋되지 않게 기본 단추는 두지 않는다.
+    /// </summary>
+    public static async Task<int> ChoiceAsync(Window owner, string message, params string[] buttons)
+    {
+        var result = -1;
+        var row = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Spacing = 8,
+        };
+        var dialog = new Window
+        {
+            Title = "Aurum",
+            Icon = AppIcon.Shared,
+            Width = 460,
+            SizeToContent = SizeToContent.Height,
+            CanResize = false,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            ShowInTaskbar = false,
+            Content = new StackPanel
+            {
+                Margin = new Avalonia.Thickness(20),
+                Spacing = 16,
+                Children = { new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap }, row },
+            },
+        };
+        for (var i = 0; i < buttons.Length; i++)
+        {
+            var index = i;
+            var button = new Button
+            {
+                Content = buttons[i],
+                MinWidth = 80,
+                MinHeight = 30,
+                IsCancel = i == buttons.Length - 1,
+            };
+            button.Click += (_, _) =>
+            {
+                result = index;
+                dialog.Close();
+            };
+            row.Children.Add(button);
+        }
+        await dialog.ShowDialog(owner);
+        return result;
+    }
 }
