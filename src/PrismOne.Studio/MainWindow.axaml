@@ -104,6 +104,19 @@
         <MenuItem Name="AskSqlMenuItem" Header="Ask Claude — SQL 작성" InputGesture="Alt+2" Click="OnMenuAskSql"/>
         <MenuItem Name="AskDataMenuItem" Header="Ask Claude — 데이터 질문" InputGesture="Alt+3" Click="OnMenuAskData"/>
         <MenuItem Header="Toggle DataGrid/Text/Log View" InputGesture="F12" Click="OnMenuCycleResultView"/>
+        <!-- 결과 창 자리 — 결과 머리 줄을 끌어 놓아도 된다 -->
+        <MenuItem Header="Results Position">
+          <MenuItem Name="ResultsBottomMenuItem" Header="아래 (Bottom)" Tag="Bottom" ToggleType="Radio"
+                    GroupName="resultsDock" Click="OnMenuResultsDock"/>
+          <MenuItem Name="ResultsRightMenuItem" Header="오른쪽 (Right)" Tag="Right" ToggleType="Radio"
+                    GroupName="resultsDock" Click="OnMenuResultsDock"/>
+          <MenuItem Name="ResultsTopMenuItem" Header="위 (Top)" Tag="Top" ToggleType="Radio"
+                    GroupName="resultsDock" Click="OnMenuResultsDock"/>
+          <MenuItem Name="ResultsLeftMenuItem" Header="왼쪽 (Left)" Tag="Left" ToggleType="Radio"
+                    GroupName="resultsDock" Click="OnMenuResultsDock"/>
+          <Separator/>
+          <MenuItem Header="결과 크게 보기 / 되돌리기" InputGesture="Ctrl+Shift+M" Click="OnMenuToggleResultsMaximized"/>
+        </MenuItem>
         <Separator/>
         <MenuItem Name="ThemeMenuItem" Header="Dark Mode" Click="OnMenuToggleTheme"/>
       </MenuItem>

@@ -11,11 +11,14 @@ public partial class OptionsDialog : Window
 {
     public AppOptions? Result { get; private set; }
 
+    private readonly AppOptions _current;
+
     public OptionsDialog() : this(new AppOptions()) { }
 
     public OptionsDialog(AppOptions current)
     {
         InitializeComponent();
+        _current = current;
         FetchBatchBox.Text = current.FetchBatch.ToString(CultureInfo.InvariantCulture);
         LimitBox.Text = current.RecordsetLimit.ToString(CultureInfo.InvariantCulture);
         NullTextBox.Text = current.NullText;
@@ -48,6 +51,10 @@ public partial class OptionsDialog : Window
             RestoreTabsOnStartup = RestoreTabsOnStartupOption.IsChecked == true,
             CompletionTrigger = (CompletionTrigger)Math.Clamp(CompletionTriggerCombo.SelectedIndex, 0, 2),
             Theme = ThemeCombo.SelectedIndex switch { 1 => "Dark", 2 => "System", _ => "Light" },
+            // 이 창에서 고치지 않는 값은 그대로 둔다 (없으면 OK 한 번에 기본값으로 돌아간다)
+            WindowPlacements = _current.WindowPlacements,
+            Isolation = _current.Isolation,
+            ResultsDock = _current.ResultsDock,
         };
         options.Save();
         App.ApplyTheme(options.Theme);

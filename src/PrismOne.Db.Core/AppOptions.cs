@@ -50,6 +50,9 @@ public sealed class AppOptions
     /// </summary>
     public bool RestoreTabsOnStartup { get; set; } = true;
 
+    /// <summary>Query 탭에서 결과 창을 에디터의 어느 쪽에 둘지 — 결과 머리 줄을 끌거나 View 메뉴로 바꾼다.</summary>
+    public ResultsDock ResultsDock { get; set; } = ResultsDock.Bottom;
+
     /// <summary>
     /// 자동완성 팝업을 언제 띄울지. Golden 은 <b>손으로 부를 때만</b>(Ctrl+Space) 띄우므로
     /// 그 습관을 그대로 쓰고 싶으면 <see cref="PrismOne.Db.Core.CompletionTrigger.Manual"/> 로 둔다.
@@ -119,6 +122,16 @@ public sealed class AppOptions
         }
         catch { /* 옵션 저장 실패는 치명적이지 않다 */ }
     }
+}
+
+/// <summary>Query 탭에서 결과 창의 자리 (에디터 기준).</summary>
+[System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter<ResultsDock>))]
+public enum ResultsDock
+{
+    Bottom,
+    Right,
+    Top,
+    Left,
 }
 
 /// <summary>자동완성 팝업을 띄우는 방식.</summary>

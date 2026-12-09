@@ -43,6 +43,7 @@ public partial class MainWindow
         QueryTabs.AddHandler(PointerMovedEvent, OnQueryTabsPointerMoved, RoutingStrategies.Bubble, handledEventsToo: true);
         QueryTabs.AddHandler(PointerReleasedEvent, (_, _) => _dragTab = null, RoutingStrategies.Bubble, handledEventsToo: true);
         HookTabFiles();
+        RefreshResultsDockMenu();
         // 탭 머리의 실행 중·오류·TX·접속 색 표시 — 바뀌는 곳이 여럿이라 짧게 훑는다 (탭 수만큼의 속성 읽기)
         var states = new DispatcherTimer { Interval = TabStateInterval };
         states.Tick += (_, _) =>
@@ -222,6 +223,8 @@ public partial class MainWindow
 
     private void TrackTab(TabItem item, QueryTabView view)
     {
+        view.ApplyResultsDock(_options.ResultsDock);
+        view.ResultsDockRequested += (_, dock) => SetResultsDock(dock);
         view.ModifiedChanged += _ => RefreshTabState(item, view);
         // 툴팁은 올릴 때마다 새로 — 접속·파일이 그 사이 바뀌어도 맞게
         item.PointerEntered += (_, _) => ToolTip.SetTip(item, TabToolTip(view));
@@ -262,6 +265,34 @@ public partial class MainWindow
         }
         RefreshTabState(item, view);
     }
+
+    /// <summary>결과 창 자리를 모든 Query 탭에 맞추고 기억한다.</summary>
+    private void SetResultsDock(ResultsDock dock)
+    {
+        _options.ResultsDock = dock;
+        if (!IsShotMode)
+            _options.Save();
+        foreach (var view in AllViews())
+            view.ApplyResultsDock(dock);
+        RefreshResultsDockMenu();
+        StatusLabel.Text = $"결과 창을 {QueryTabView.DockName(dock)}에 둡니다";
+    }
+
+    private void RefreshResultsDockMenu()
+    {
+        ResultsBottomMenuItem.IsChecked = _options.ResultsDock == ResultsDock.Bottom;
+        ResultsRightMenuItem.IsChecked = _options.ResultsDock == ResultsDock.Right;
+        ResultsTopMenuItem.IsChecked = _options.ResultsDock == ResultsDock.Top;
+        ResultsLeftMenuItem.IsChecked = _options.ResultsDock == ResultsDock.Left;
+    }
+
+    private void OnMenuResultsDock(object? sender, RoutedEventArgs e)
+    {
+        if (sender is MenuItem { Tag: string tag } && Enum.TryParse<ResultsDock>(tag, out var dock))
+            SetResultsDock(dock);
+    }
+
+    private void OnMenuToggleResultsMaximized(object? sender, RoutedEventArgs e) => ActiveView?.ToggleResultsMaximized();
 
     private static bool IsPinned(TabItem item) => item.Content is QueryTabView { IsPinned: true };
 

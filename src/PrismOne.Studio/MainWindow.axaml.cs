@@ -409,6 +409,13 @@ public partial class MainWindow : Window
             Item("Ask Claude — SQL 작성 (⌥2)", () => OnMenuAskSql(this, args)),
             Item("Ask Claude — 데이터 질문 (⌥3)", () => OnMenuAskData(this, args)),
             Item("Toggle DataGrid/Text/Log View (F12)", () => OnMenuCycleResultView(this, args)),
+            Sub("Results Position",
+                Item("아래 (Bottom)", () => SetResultsDock(ResultsDock.Bottom)),
+                Item("오른쪽 (Right)", () => SetResultsDock(ResultsDock.Right)),
+                Item("위 (Top)", () => SetResultsDock(ResultsDock.Top)),
+                Item("왼쪽 (Left)", () => SetResultsDock(ResultsDock.Left)),
+                new NativeMenuItemSeparator(),
+                Item("결과 크게 보기 / 되돌리기 (⇧⌘M)", () => ActiveView?.ToggleResultsMaximized())),
             new NativeMenuItemSeparator(),
             Item("Toggle Dark Mode", () => OnMenuToggleTheme(this, args))));
         root.Items.Add(Sub("Tools",
@@ -547,6 +554,12 @@ public partial class MainWindow : Window
                 e.Handled = true;
                 _ = view.FetchAllAsync();
             }
+        }
+        else if (e.Key == Key.M && cmdOrCtrl && shift)
+        {
+            // 결과 창 크게 보기 ↔ 되돌리기 (에디터 접기)
+            e.Handled = true;
+            ActiveView?.ToggleResultsMaximized();
         }
         else if (e.Key == Key.T && cmdOrCtrl && e.KeyModifiers.HasFlag(KeyModifiers.Alt))
         {

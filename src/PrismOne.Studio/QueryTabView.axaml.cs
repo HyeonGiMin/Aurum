@@ -192,6 +192,7 @@ public partial class QueryTabView : UserControl
     public QueryTabView()
     {
         InitializeComponent();
+        HookResultsLayout();
         Editor.SyntaxHighlighting = SqlHighlighting.For(ThemeBrushes.IsDark);
         EmptyHint.IsVisible = true;   // 새 탭은 미접속 — 다음 행동 안내 (AttachSession 이 끈다)
         _search = AvaloniaEdit.Search.SearchPanel.Install(Editor);   // Ctrl+F 내장

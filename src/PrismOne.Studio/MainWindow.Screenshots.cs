@@ -272,6 +272,23 @@ public partial class MainWindow
             SaveShot(this, System.IO.Path.Combine(dir, "shot_explorer.png"));
             OnMenuToggleExplorer(this, new RoutedEventArgs());
 
+            // 결과 창 자리 — 오른쪽 / 위, 그리고 크게 보기 (SetResultsDock 은 shot 모드에서 옵션을 저장하지 않는다)
+            SetResultsDock(ResultsDock.Right);
+            await Task.Delay(500);
+            SaveShot(this, System.IO.Path.Combine(dir, "shot_results_right.png"));
+            ActiveView?.ShowDockDragPreviewForShot(ResultsDock.Left);
+            await Task.Delay(300);
+            SaveShot(this, System.IO.Path.Combine(dir, "shot_results_drag.png"));
+            ActiveView?.ShowDockDragPreviewForShot(null);
+            SetResultsDock(ResultsDock.Top);
+            await Task.Delay(500);
+            SaveShot(this, System.IO.Path.Combine(dir, "shot_results_top.png"));
+            SetResultsDock(ResultsDock.Bottom);
+            ActiveView?.ToggleResultsMaximized();
+            await Task.Delay(500);
+            SaveShot(this, System.IO.Path.Combine(dir, "shot_results_max.png"));
+            ActiveView?.ToggleResultsMaximized();
+
             // 오른쪽 Ask 패널 — 두 탭의 빈 화면 / 진행 중 / 끝난 답 / 오류를 흉내 내 그린다 (Claude 호출 없음)
             OnMenuToggleAsk(this, new RoutedEventArgs());
             AskSetupBox.IsVisible = false;
