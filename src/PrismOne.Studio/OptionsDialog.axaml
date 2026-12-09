@@ -52,6 +52,10 @@
               Content="시작할 때 새 버전 확인 (GitHub Releases)"
               ToolTip.Tip="새 버전이 있으면 팝업으로 알리고, Update 를 누르면 내려받아 다시 시작합니다.&#x0a;꺼도 Help &gt; Check for Updates 로 직접 확인할 수 있습니다."/>
 
+    <CheckBox Name="RestoreTabsOnStartupOption" FontSize="13"
+              Content="다시 켤 때 Query 탭 복원 (저장 안 한 내용 포함)"
+              ToolTip.Tip="종료할 때 열린 탭의 이름·SQL·파일 연결을 기억했다가 다음 실행에 되살립니다.&#x0a;켜 두면 저장 안 한 스크립트가 있어도 종료할 때 묻지 않습니다."/>
+
     <TextBlock Text="변경은 새로 실행하는 문장부터 적용됩니다." FontSize="12" Opacity="0.65" TextWrapping="Wrap"/>
 
     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">

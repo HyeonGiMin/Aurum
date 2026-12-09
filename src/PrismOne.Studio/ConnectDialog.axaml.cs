@@ -41,6 +41,7 @@ public partial class ConnectDialog : Window
         DatabaseCombo.Text = FormatDatabase(initial.Host, initial.Port, initial.Database, initial.Kind);
         _ssh = initial.Ssh;
         SshBox.IsChecked = initial.Ssh is not null;
+        ColorCombo.SelectedIndex = (int)initial.Color;
         ApplyDbTypeToFields();
         RefreshSavedList();
         if (_saved.Count > 0)
@@ -184,6 +185,7 @@ public partial class ConnectDialog : Window
             // 터널 설정도 항목에 딸려 온다 — 안 그러면 저장된 접속을 골라도 직접 접속으로 나간다
             _ssh = c.Ssh;
             SshBox.IsChecked = c.Ssh is not null;
+            ColorCombo.SelectedIndex = (int)c.Color;
             // Save password 체크는 사용자가 끈 경우가 아니면 항상 켜둔다
             // (예전에 비밀번호 없이 저장된 항목을 선택해도 꺼지지 않게)
             ErrorText.IsVisible = false;
@@ -212,6 +214,9 @@ public partial class ConnectDialog : Window
             OnConnect(sender, e);
     }
 
+    private ConnectionColor SelectedColor =>
+        Enum.IsDefined((ConnectionColor)ColorCombo.SelectedIndex) ? (ConnectionColor)ColorCombo.SelectedIndex : ConnectionColor.None;
+
     private void OnNewLogin(object? sender, RoutedEventArgs e)
     {
         SavedGrid.SelectedItem = null;
@@ -219,6 +224,7 @@ public partial class ConnectDialog : Window
         PasswordBox.Text = "";
         DatabaseCombo.Text = "";
         ReadOnlyBox.IsChecked = false;
+        ColorCombo.SelectedIndex = 0;
         _ssh = null;
         SshBox.IsChecked = false;
         ErrorText.IsVisible = false;
@@ -363,7 +369,7 @@ public partial class ConnectDialog : Window
                 ShowError("SQLite 는 DB 파일 경로가 필요합니다.");
                 return;
             }
-            profile = ConnectionProfile.ForFile(path, kind, ReadOnlyBox.IsChecked == true);
+            profile = ConnectionProfile.ForFile(path, kind, ReadOnlyBox.IsChecked == true) with { Color = SelectedColor };
         }
         else
         {
@@ -385,7 +391,8 @@ public partial class ConnectDialog : Window
                 PasswordBox.Text ?? "",
                 ReadOnly: ReadOnlyBox.IsChecked == true,
                 Kind: kind,
-                Ssh: EffectiveSsh);
+                Ssh: EffectiveSsh,
+                Color: SelectedColor);
 
             // Golden: 비밀번호 미저장 항목은 비밀번호만 채우면 바로 로그인
             if (string.IsNullOrEmpty(profile.Password))

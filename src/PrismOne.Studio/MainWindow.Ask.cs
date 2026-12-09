@@ -80,7 +80,6 @@ public partial class MainWindow
         public List<Action> ThemeRefreshers { get; } = [];
 
         // 화면
-        public Button TabButton { get; } = new() { Classes = { "askTab" } };
         public Ellipse BusyDot { get; } = new() { Classes = { "askBusyDot" }, IsVisible = false };
         public Grid Page { get; } = new() { IsVisible = false };
         public ScrollViewer Scroll { get; } = new() { HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
@@ -173,18 +172,13 @@ public partial class MainWindow
         SelectAskTab(_askSettings.Tab, focus: false);
     }
 
-    /// <summary>탭 단추와 그 탭의 대화 화면(대화 목록 · 빈 화면 · "최신으로")을 만든다.</summary>
+    /// <summary>답하는 중 점과 그 모드의 대화 화면(대화 목록 · 빈 화면 · "최신으로")을 만든다.</summary>
     private void BuildAskTab(AskTabState tab)
     {
-        tab.TabButton.Content = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Spacing = 6,
-            Children = { new TextBlock { Text = tab.Info.Title }, tab.BusyDot },
-        };
-        ToolTip.SetTip(tab.TabButton, tab.Info.ToolTip);
-        tab.TabButton.Click += (_, _) => SelectAskTab(tab.Mode, focus: true);
-        AskTabStrip.Children.Add(tab.TabButton);
+        // 답하는 중 점은 툴바 단추에 — 패널을 닫거나 다른 모드를 보고 있어도 보인다
+        var entry = tab.Mode == AskMode.Agent ? AskDataButton : AskSqlButton;
+        if (entry.Content is Panel entryContent)
+            entryContent.Children.Add(tab.BusyDot);
 
         // 빈 화면: 이 탭이 무엇을 하는지 + 눌러서 바로 보내는 예시
         tab.Empty.Children.Add(new Border
@@ -267,11 +261,12 @@ public partial class MainWindow
             previous.Draft = AskInput.Text ?? "";
         var changed = !ReferenceEquals(_askTab, next);
         _askTab = next;
+        AskModeLabel.Text = $"· {next.Info.Title}";
+        ToolTip.SetTip(AskModeLabel, $"{next.Info.ToolTip}\n툴바의 ✦ SQL / ✦ Agent (Alt+2 / Alt+3) 로 바꿉니다");
         foreach (var tab in _askTabs.Values)
         {
             var selected = ReferenceEquals(tab, next);
             tab.Page.IsVisible = selected;
-            tab.TabButton.Classes.Set("selected", selected);
         }
         if (changed)
         {
@@ -312,7 +307,7 @@ public partial class MainWindow
         ToolTip.SetTip(AskSendButton, runningHere
             ? "중지 (Esc)"
             : runningElsewhere
-                ? $"'{_askRunning!.Info.Title}' 탭이 답하는 중입니다"
+                ? $"'{_askRunning!.Info.Title}' 가 답하는 중입니다"
                 : "보내기 (Enter)");
 
         var data = tab.Mode == AskMode.Agent;
@@ -321,7 +316,7 @@ public partial class MainWindow
         AskSendRows.IsChecked = _askSettings.SendResultRows;
         AskComposerNote.IsVisible = !AskSendRows.IsVisible;
         AskComposerNote.Text = runningElsewhere
-            ? $"'{_askRunning!.Info.Title}' 탭이 답하는 중 — 끝나면 보낼 수 있습니다"
+            ? $"'{_askRunning!.Info.Title}' 가 답하는 중 — 끝나면 보낼 수 있습니다"
             : "SQL 만 써서 보여 줍니다 · [넣기] 로 지금 탭에";
 
         AskNewChatButton.IsEnabled = !runningHere && tab.Log.Children.Count > 0;
@@ -577,7 +572,7 @@ public partial class MainWindow
         if (AskBusy)
         {
             if (!ReferenceEquals(_askRunning, tab))
-                StatusLabel.Text = $"Ask: '{_askRunning!.Info.Title}' 탭이 답하는 중입니다 — 끝난 뒤 보내 주세요.";
+                StatusLabel.Text = $"Ask: '{_askRunning!.Info.Title}' 가 답하는 중입니다 — 끝난 뒤 보내 주세요.";
             return;
         }
         var fromInput = question is null;

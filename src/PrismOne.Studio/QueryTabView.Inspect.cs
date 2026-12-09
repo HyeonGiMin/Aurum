@@ -280,6 +280,27 @@ public partial class QueryTabView
 
     // ---------- Commit / Rollback (Golden) ----------
 
+    /// <summary>
+    /// 닫기 전 커밋·롤백을 위해 — 도는 문장을 멈추고(끝날 때까지 기다린다) 덜 가져온 결과 커서를 닫는다.
+    /// 그대로 두면 <see cref="CommitAsync"/> 가 "statement still running/fetching" 으로 거부한다.
+    /// <paramref name="timeout"/> 안에 멈추지 않으면 false.
+    /// </summary>
+    public async Task<bool> StopStatementAsync(TimeSpan timeout)
+    {
+        _cts?.Cancel();
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        while (_executing && watch.Elapsed < timeout)
+            await Task.Delay(50);
+        if (_executing)
+            return false;
+        if (_current is not null)
+        {
+            await _current.AbortAsync();
+            _current = null;
+        }
+        return true;
+    }
+
     public async Task CommitAsync()
     {
         if (_session is null) return;

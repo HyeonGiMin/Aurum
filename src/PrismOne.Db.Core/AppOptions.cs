@@ -45,6 +45,24 @@ public sealed class AppOptions
     public bool CheckUpdatesOnStartup { get; set; } = true;
 
     /// <summary>
+    /// 앱을 다시 켜면 지난번 Query 탭(이름·SQL·파일 연결, 저장 안 한 내용까지)을 되살린다.
+    /// 켜 두면 종료할 때 "저장하지 않고 종료할까요?" 를 묻지 않는다 (내용이 다음 실행에 돌아온다).
+    /// </summary>
+    public bool RestoreTabsOnStartup { get; set; } = true;
+
+    /// <summary>Query 탭에서 결과 창을 에디터의 어느 쪽에 둘지 — 결과 머리 줄을 끌거나 View 메뉴로 바꾼다.</summary>
+    public ResultsDock ResultsDock { get; set; } = ResultsDock.Bottom;
+
+    public const double DefaultResultsSplitVertical = 1.6;
+    public const double DefaultResultsSplitHorizontal = 1.0;
+
+    /// <summary>결과를 위·아래에 둘 때 결과 : 에디터 높이 비율 (구분선을 끌면 기억, 더블클릭으로 초기화).</summary>
+    public double ResultsSplitVertical { get; set; } = DefaultResultsSplitVertical;
+
+    /// <summary>결과를 왼쪽·오른쪽에 둘 때 결과 : 에디터 너비 비율.</summary>
+    public double ResultsSplitHorizontal { get; set; } = DefaultResultsSplitHorizontal;
+
+    /// <summary>
     /// 자동완성 팝업을 언제 띄울지. Golden 은 <b>손으로 부를 때만</b>(Ctrl+Space) 띄우므로
     /// 그 습관을 그대로 쓰고 싶으면 <see cref="PrismOne.Db.Core.CompletionTrigger.Manual"/> 로 둔다.
     /// 기본은 Auto — '.' 과 FROM/JOIN 뒤에서 알아서 뜬다.
@@ -115,6 +133,16 @@ public sealed class AppOptions
     }
 }
 
+/// <summary>Query 탭에서 결과 창의 자리 (에디터 기준).</summary>
+[System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter<ResultsDock>))]
+public enum ResultsDock
+{
+    Bottom,
+    Right,
+    Top,
+    Left,
+}
+
 /// <summary>자동완성 팝업을 띄우는 방식.</summary>
 public enum CompletionTrigger
 {
@@ -137,6 +165,8 @@ public sealed class WorkspaceTab
     public string Title { get; set; } = "";
     public string Sql { get; set; } = "";
     public bool IsPrivate { get; set; }
+    /// <summary>탭이 연결된 .sql 파일 — 없으면 null (예전 워크스페이스 파일과 호환).</summary>
+    public string? FilePath { get; set; }
 }
 
 public sealed class Workspace
