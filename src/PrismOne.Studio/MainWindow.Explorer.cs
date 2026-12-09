@@ -8,6 +8,7 @@ using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
+using Avalonia.VisualTree;
 using PrismOne.Db.Core;
 using PrismOne.Db.Core.Providers;
 
@@ -181,19 +182,74 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>탭줄 오른쪽 ▾ — Golden 의 탭 목록 드롭다운.</summary>
-    private void OnTabListClick(object? sender, RoutedEventArgs e)
+    /// <summary>
+    /// 탭줄의 단추들 — 탭마다 붙은 ✕, 탭 바로 뒤의 +, 오른쪽 끝 ⋯ (템플릿 안이라 이름 대신 클래스로 가린다).
+    /// </summary>
+    private async void OnQueryTabsButtonClick(object? sender, RoutedEventArgs e)
+    {
+        if (e.Source is not Button button)
+            return;
+        if (button.Classes.Contains("tabClose"))
+        {
+            e.Handled = true;
+            if (button.FindAncestorOfType<TabItem>() is { Content: QueryTabView view } item)
+                await CloseTabAsync(item, view);
+        }
+        else if (button.Classes.Contains("tabStripAdd"))
+        {
+            e.Handled = true;
+            OnMenuNewTab(button, e);
+        }
+        else if (button.Classes.Contains("tabStripMore"))
+        {
+            e.Handled = true;
+            ShowTabMenu(button);
+        }
+    }
+
+    /// <summary>탭 이름을 가운데 단추로 누르면 닫는다 (브라우저·IDE 와 같게).</summary>
+    private async void OnQueryTabsPointerReleased(object? sender, PointerReleasedEventArgs e)
+    {
+        if (e.InitialPressMouseButton != MouseButton.Middle
+            || (e.Source as Visual)?.FindAncestorOfType<TabItem>(includeSelf: true) is not { Content: QueryTabView view } item)
+            return;
+        e.Handled = true;
+        await CloseTabAsync(item, view);
+    }
+
+    /// <summary>탭줄 오른쪽 ⋯ — 탭 목록(Golden 의 드롭다운) + 탭 닫기.</summary>
+    private void ShowTabMenu(Control anchor)
     {
         var flyout = new MenuFlyout();
         foreach (var tab in _tabs)
         {
-            var item = new MenuItem { Header = tab.Header };
+            var current = ReferenceEquals(tab, QueryTabs.SelectedItem);
+            var item = new MenuItem { Header = $"{(current ? "✓ " : "     ")}{tab.Header}" };
             var target = tab;
             item.Click += (_, _) => QueryTabs.SelectedItem = target;
             flyout.Items.Add(item);
         }
-        if (flyout.Items.Count > 0)
-            flyout.ShowAt(TabListButton);
+        if (_tabs.Count > 0)
+        {
+            flyout.Items.Add(new Separator());
+            var close = new MenuItem { Header = "Close Tab", InputGesture = new KeyGesture(Key.W, KeyModifiers.Control) };
+            close.Click += (s, args) => OnMenuCloseTab(s, args);
+            flyout.Items.Add(close);
+            var closeOthers = new MenuItem { Header = "Close Other Tabs", IsEnabled = _tabs.Count > 1 };
+            closeOthers.Click += async (_, _) => await CloseOtherTabsAsync();
+            flyout.Items.Add(closeOthers);
+        }
+        flyout.ShowAt(anchor);
+    }
+
+    private async Task CloseOtherTabsAsync()
+    {
+        var keep = QueryTabs.SelectedItem;
+        foreach (var tab in _tabs.Where(t => !ReferenceEquals(t, keep)).ToList())
+        {
+            if (tab.Content is QueryTabView view)
+                await CloseTabAsync(tab, view);
+        }
     }
 
     private void OnTabSelectionChanged(object? sender, SelectionChangedEventArgs e)

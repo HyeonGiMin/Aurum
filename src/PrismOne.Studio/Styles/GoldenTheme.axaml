@@ -51,6 +51,15 @@
           <SolidColorBrush x:Key="AskBubbleBrush">#F0EFEC</SolidColorBrush>
           <SolidColorBrush x:Key="AskAccentTextBrush">#B4532F</SolidColorBrush>
           <SolidColorBrush x:Key="AskStopBrush">#3D3D3D</SolidColorBrush>
+          <!-- 쿼리 탭 hover — Fluent 기본 회색은 크롬 바탕(#F0F0F0)과 같아 안 보이고, 고른 탭은 흰색을 잃는다 -->
+          <SolidColorBrush x:Key="TabItemHeaderBackgroundUnselected">Transparent</SolidColorBrush>
+          <SolidColorBrush x:Key="TabItemHeaderBackgroundUnselectedPointerOver">#E1E1E1</SolidColorBrush>
+          <SolidColorBrush x:Key="TabItemHeaderBackgroundUnselectedPressed">#D8D8D8</SolidColorBrush>
+          <SolidColorBrush x:Key="TabItemHeaderBackgroundSelected">#FFFFFF</SolidColorBrush>
+          <SolidColorBrush x:Key="TabItemHeaderBackgroundSelectedPointerOver">#FFFFFF</SolidColorBrush>
+          <SolidColorBrush x:Key="TabItemHeaderBackgroundSelectedPressed">#FFFFFF</SolidColorBrush>
+          <SolidColorBrush x:Key="TabItemHeaderSelectedPipeFill">#3E76B5</SolidColorBrush>
+          <SolidColorBrush x:Key="TabCloseHoverBrush">#D6D6D6</SolidColorBrush>
         </ResourceDictionary>
         <ResourceDictionary x:Key="Dark">
           <SolidColorBrush x:Key="ChromeBgBrush">#2B2B2B</SolidColorBrush>
@@ -96,6 +105,14 @@
           <SolidColorBrush x:Key="AskBubbleBrush">#303030</SolidColorBrush>
           <SolidColorBrush x:Key="AskAccentTextBrush">#EDA088</SolidColorBrush>
           <SolidColorBrush x:Key="AskStopBrush">#6A6A6A</SolidColorBrush>
+          <SolidColorBrush x:Key="TabItemHeaderBackgroundUnselected">Transparent</SolidColorBrush>
+          <SolidColorBrush x:Key="TabItemHeaderBackgroundUnselectedPointerOver">#383838</SolidColorBrush>
+          <SolidColorBrush x:Key="TabItemHeaderBackgroundUnselectedPressed">#404040</SolidColorBrush>
+          <SolidColorBrush x:Key="TabItemHeaderBackgroundSelected">#1E1E1E</SolidColorBrush>
+          <SolidColorBrush x:Key="TabItemHeaderBackgroundSelectedPointerOver">#1E1E1E</SolidColorBrush>
+          <SolidColorBrush x:Key="TabItemHeaderBackgroundSelectedPressed">#1E1E1E</SolidColorBrush>
+          <SolidColorBrush x:Key="TabItemHeaderSelectedPipeFill">#6AA1DE</SolidColorBrush>
+          <SolidColorBrush x:Key="TabCloseHoverBrush">#454545</SolidColorBrush>
         </ResourceDictionary>
       </ResourceDictionary.ThemeDictionaries>
 
@@ -232,6 +249,27 @@
     <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
     <Setter Property="Background" Value="{DynamicResource ContentBgBrush}"/>
   </Style>
+  <!-- 탭 이름 옆 ✕ — 평소엔 흐리게, 탭에 올리거나 고른 탭이면 또렷하게 -->
+  <Style Selector="Button.tabClose">
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="BorderThickness" Value="0"/>
+    <Setter Property="CornerRadius" Value="3"/>
+    <Setter Property="Padding" Value="3,1"/>
+    <Setter Property="MinWidth" Value="0"/>
+    <Setter Property="MinHeight" Value="0"/>
+    <Setter Property="FontSize" Value="10"/>
+    <Setter Property="FontWeight" Value="Normal"/>
+    <Setter Property="VerticalAlignment" Value="Center"/>
+    <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}"/>
+    <Setter Property="Opacity" Value="0.45"/>
+  </Style>
+  <Style Selector="TabItem:pointerover Button.tabClose, TabItem:selected Button.tabClose">
+    <Setter Property="Opacity" Value="1"/>
+  </Style>
+  <Style Selector="Button.tabClose:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource TabCloseHoverBrush}"/>
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+  </Style>
 
   <!-- 스플리터: 평소엔 경계선, 올리면 살짝 강조 -->
   <Style Selector="GridSplitter">
@@ -270,6 +308,12 @@
   <Style Selector="DataGridCell">
     <Setter Property="FontSize" Value="12"/>
     <Setter Property="MinHeight" Value="22"/>
+  </Style>
+  <!-- DataGridTextColumn 셀 글자는 Fluent 테마가 좌우 12px 여백을 줘서 헤더(6px)보다 안쪽으로
+       밀려 보인다 — 헤더와 같은 여백으로 맞춰 왼쪽에 붙인다. 이름으로 골라야 편집 중 TextBox
+       안의 TextBlock(placeholder 등)은 건드리지 않는다. -->
+  <Style Selector="DataGridCell TextBlock#CellTextBlock">
+    <Setter Property="Margin" Value="6,0"/>
   </Style>
   <Style Selector="DataGridCell.rownum">
     <Setter Property="Background" Value="{DynamicResource HeaderBgBrush}"/>

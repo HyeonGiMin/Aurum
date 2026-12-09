@@ -91,15 +91,36 @@ public partial class MainWindow
 
     // ---------- 패널 열기/닫기 ----------
 
-    private void OnMenuToggleAsk(object? sender, RoutedEventArgs e)
+    /// <summary>패널 닫기 단추 — 열려 있으면 닫고, 닫혀 있으면 마지막에 본 탭으로 연다.</summary>
+    private void OnMenuToggleAsk(object? sender, RoutedEventArgs e) => SetAskPanelVisible(!AskPanel.IsVisible);
+
+    private void OnMenuAskSql(object? sender, RoutedEventArgs e) => ToggleAskTab(AskMode.Sql);
+
+    private void OnMenuAskData(object? sender, RoutedEventArgs e) => ToggleAskTab(AskMode.Agent);
+
+    /// <summary>
+    /// 탭마다 따로 여는 단추·단축키 (Alt+2 SQL 작성 / Alt+3 데이터 질문) — 패널을 연 뒤 탭을 또 고르지 않게.
+    /// 이미 그 탭이 보이고 있으면 닫고, 다른 탭이 보이고 있으면 그 탭으로 바꾼다.
+    /// </summary>
+    private void ToggleAskTab(AskMode mode)
     {
-        var show = !AskPanel.IsVisible;
+        if (AskPanel.IsVisible && _askTab?.Mode == mode)
+        {
+            SetAskPanelVisible(false);
+            return;
+        }
+        if (!AskPanel.IsVisible)
+            SetAskPanelVisible(true);
+        SelectAskTab(mode, focus: !AskSetupBox.IsVisible);
+    }
+
+    private void SetAskPanelVisible(bool show)
+    {
         AskPanel.IsVisible = show;
         AskSplitter.IsVisible = show;
         MainGrid.ColumnDefinitions[5].Width = new GridLength(show ? 4 : 0);
         MainGrid.ColumnDefinitions[6].Width = new GridLength(show ? AskPanelWidth : 0);
-        AskMenuItem.Header = show ? "Ask Claude (자연어로 묻기) ✓" : "Ask Claude (자연어로 묻기)";
-        AskToggleButton.Classes.Set("active", show);
+        UpdateAskEntryPoints();
         if (!show)
         {
             if (AskPanel.IsKeyboardFocusWithin)
@@ -112,6 +133,18 @@ public partial class MainWindow
         Dispatcher.UIThread.Post(() => (AskSetupBox.IsVisible ? AskClaudePathInput : AskInput).Focus());
     }
 
+    /// <summary>툴바 단추·메뉴의 켜짐 표시 — 패널이 열려 있고 그 탭이 보일 때만.</summary>
+    private void UpdateAskEntryPoints()
+    {
+        var open = AskPanel.IsVisible;
+        var sql = open && _askTab?.Mode != AskMode.Agent;
+        var data = open && _askTab?.Mode == AskMode.Agent;
+        AskSqlButton.Classes.Set("active", sql);
+        AskDataButton.Classes.Set("active", data);
+        AskSqlMenuItem.Header = sql ? "Ask Claude — SQL 작성 ✓" : "Ask Claude — SQL 작성";
+        AskDataMenuItem.Header = data ? "Ask Claude — 데이터 질문 ✓" : "Ask Claude — 데이터 질문";
+    }
+
     private void InitAskPanel()
     {
         if (_askTabs.Count > 0)
@@ -119,6 +152,8 @@ public partial class MainWindow
         AskInput.GotFocus += (_, _) => AskInputBox.Classes.Set("focused", true);
         AskInput.LostFocus += (_, _) => AskInputBox.Classes.Set("focused", false);
         AskInput.TextChanged += (_, _) => UpdateAskComposer();
+        // TextBox(AcceptsReturn) 는 Enter 를 자기 OnKeyDown 에서 줄바꿈으로 먹어 버린다 — 터널에서 먼저 가로챈다
+        AskInput.AddHandler(KeyDownEvent, OnAskInputKeyDown, RoutingStrategies.Tunnel);
         // 상자의 빈 곳을 눌러도 글 쓰는 자리로
         AskInputBox.PointerPressed += (_, args) =>
         {
@@ -134,6 +169,7 @@ public partial class MainWindow
         }
         if (Environment.GetEnvironmentVariable("IAPDM_SHOT_DIR") is null)   // 스크린샷 하니스는 사용자 파일을 건드리지 않는다
             DeleteLegacyAskMcpConfig();
+        UpdateAskModelLabel();
         SelectAskTab(_askSettings.Tab, focus: false);
     }
 
@@ -246,6 +282,7 @@ public partial class MainWindow
                 SaveAskSettings(_askSettings with { Tab = mode });
         }
         UpdateAskComposer();
+        UpdateAskEntryPoints();
         if (focus)
             AskInput.Focus();
     }
@@ -285,7 +322,7 @@ public partial class MainWindow
         AskComposerNote.IsVisible = !AskSendRows.IsVisible;
         AskComposerNote.Text = runningElsewhere
             ? $"'{_askRunning!.Info.Title}' 탭이 답하는 중 — 끝나면 보낼 수 있습니다"
-            : "실행 없이 SQL 만 작성 · 실행은 F9";
+            : "SQL 만 써서 보여 줍니다 · [넣기] 로 지금 탭에";
 
         AskNewChatButton.IsEnabled = !runningHere && tab.Log.Children.Count > 0;
         AskKeyHint.Text = runningHere
@@ -342,11 +379,12 @@ public partial class MainWindow
     /// 그 탭에서 처음 질문할 때 켠다. 서버의 모드는 탭의 것으로 <b>고정</b>이라 다른 탭의 상태와 얽히지 않는다.
     /// Claude Code 에 줄 MCP 설정 파일(토큰 포함, 0600)도 탭별로 따로 쓴다.
     /// </summary>
-    private void EnsureAskServer(AskTabState tab)
+    private async Task EnsureAskServerAsync(AskTabState tab)
     {
         if (tab.Server is { IsRunning: true } && tab.McpConfigPath is not null && File.Exists(tab.McpConfigPath))
             return;
-        _ = StopAskServerAsync(tab);
+        // 옛 서버를 끝까지 내린 뒤에 새 설정 파일을 쓴다 — 경로가 같아서, 늦게 끝난 정리가 새 파일을 지우지 않게
+        await StopAskServerAsync(tab);
 
         var token = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))
             .TrimEnd('=').Replace('+', '-').Replace('/', '_');
@@ -354,17 +392,71 @@ public partial class MainWindow
             ClaudeCodeAsk.ServerName,
             typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "0.0.0",
             McpInstructions,
-            AskPolicy.Wrap(BuildMcpTools(), tab.Mode, () => tab.TurnSendRows));
+            AskPolicy.Wrap(BuildAskTools(tab.Mode), tab.Mode, () => tab.TurnSendRows));
         var server = new McpHttpServer(FreeLoopbackPort(), token, dispatcher);
         server.Start();
         tab.Server = server;
 
         Directory.CreateDirectory(AskHomeDir);
         var path = Path.Combine(AskHomeDir, AskTabs.McpConfigFileName(tab.Mode));
-        File.WriteAllText(path, AskTabs.McpConfigJson(server.Url, token));
-        if (!OperatingSystem.IsWindows())
-            File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        WriteSecretFile(path, AskTabs.McpConfigJson(server.Url, token));
         tab.McpConfigPath = path;
+    }
+
+    /// <summary>토큰이 든 파일 — macOS·Linux 에서는 처음 만들 때부터 0600 (만든 뒤 권한을 좁히는 틈이 없게).</summary>
+    private static void WriteSecretFile(string path, string text)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            File.WriteAllText(path, text);   // 사용자 프로필 폴더의 ACL 을 따른다
+            return;
+        }
+        const UnixFileMode ownerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        using (var stream = new FileStream(path, new FileStreamOptions
+               {
+                   Mode = FileMode.Create,
+                   Access = FileAccess.Write,
+                   UnixCreateMode = ownerOnly,
+               }))
+        using (var writer = new StreamWriter(stream))
+        {
+            writer.Write(text);
+        }
+        File.SetUnixFileMode(path, ownerOnly);   // 이미 있던 파일이면 만들 때 권한이 적용되지 않는다
+    }
+
+    /// <summary>
+    /// 탭에 올릴 도구. "SQL 작성" 탭은 읽기·검증만 하므로 조작 중 오버레이·입력 잠금 없이 돌고,
+    /// get_editor 는 탭을 안 주면 (Claude 탭이 아니라) 사용자가 지금 보고 있는 탭을 읽는다.
+    /// </summary>
+    private IEnumerable<McpTool> BuildAskTools(AskMode mode) =>
+        mode == AskMode.Agent
+            ? BuildMcpTools()
+            : BuildMcpTools(controlsUi: false)
+                .Select(t => t.Name == "get_editor" ? DefaultToActiveTab(t) : t);
+
+    private McpTool DefaultToActiveTab(McpTool tool) => tool with
+    {
+        Handler = async (args, ct) =>
+        {
+            if (args.ValueKind == JsonValueKind.Object && args.TryGetProperty("tab", out _))
+                return await tool.Handler(args, ct);
+            var active = await Dispatcher.UIThread.InvokeAsync(
+                () => QueryTabs.SelectedItem is TabItem item ? _tabs.IndexOf(item) + 1 : 0);
+            if (active < 1)
+                return McpToolResult.Error("No query tab is open.");
+            var withTab = (args.ValueKind == JsonValueKind.Object
+                ? JsonNode.Parse(args.GetRawText()) as JsonObject
+                : null) ?? new JsonObject();
+            withTab["tab"] = active;
+            return await tool.Handler(JsonSerializer.SerializeToElement(withTab), ct);
+        },
+    };
+
+    private void StopAskClaudeProcesses()
+    {
+        foreach (var tab in _askTabs.Values)
+            tab.Claude.Stop();
     }
 
     private async Task StopAskServersAsync()
@@ -375,11 +467,15 @@ public partial class MainWindow
 
     private static async Task StopAskServerAsync(AskTabState tab)
     {
+        // 띄워 둔 claude 는 이 서버의 포트·토큰을 쥐고 있다 — 서버와 같이 끈다 (세션은 남아 --resume 으로 잇는다)
+        tab.Claude.Stop();
         if (tab.Server is not { } server)
             return;
+        var path = tab.McpConfigPath;
         tab.Server = null;
+        tab.McpConfigPath = null;
         await server.DisposeAsync();
-        if (tab.McpConfigPath is { } path)
+        if (path is not null)
             TryDelete(path);   // 토큰이 든 파일을 남기지 않는다 (실패하면 다음 실행 때 새 토큰으로 덮어쓴다)
     }
 
@@ -506,24 +602,23 @@ public partial class MainWindow
             return;
         }
 
-        try
-        {
-            EnsureAskServer(tab);
-        }
-        catch (Exception ex) when (ex is HttpListenerException or IOException or UnauthorizedAccessException)
-        {
-            turn.Error($"Aurum 쪽 연결(MCP)을 열지 못했습니다: {ex.Message}");
-            turn.Finish(canRetry: true);
-            return;
-        }
-
-        tab.TurnSendRows = tab.Mode == AskMode.Agent && _askSettings.SendResultRows;
-        var allowed = AskPolicy.AllowedToolNames(tab.Mode, ClaudeCodeAsk.ServerName, BuildMcpTools().Select(t => t.Name));
-
+        // 서버를 켜는 동안에도 "답하는 중" 으로 잡아 둔다 — 그 사이 Enter 가 한 번 더 와도 두 번 보내지 않게
         var cts = new CancellationTokenSource();
         BeginAskRun(tab, cts);
         try
         {
+            try
+            {
+                await EnsureAskServerAsync(tab);
+            }
+            catch (Exception ex) when (ex is HttpListenerException or IOException or UnauthorizedAccessException)
+            {
+                turn.Error($"Aurum 쪽 연결(MCP)을 열지 못했습니다: {ex.Message}");
+                return;
+            }
+
+            tab.TurnSendRows = tab.Mode == AskMode.Agent && _askSettings.SendResultRows;
+            var allowed = AskPolicy.AllowedToolNames(tab.Mode, ClaudeCodeAsk.ServerName, BuildMcpTools().Select(t => t.Name));
             Directory.CreateDirectory(AskWorkDir);
             await tab.Claude.AskAsync(claude, AskWorkDir, tab.McpConfigPath!, allowed, question, tab.Mode,
                 tab.TurnSendRows, _askSettings, new AskPanelObserver(turn), cts.Token);
@@ -535,6 +630,11 @@ public partial class MainWindow
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException)
         {
             turn.Error($"Claude Code 를 실행하지 못했습니다 ({claude}): {ex.Message}");
+        }
+        catch (Exception ex)
+        {
+            // async void 라 여기서 못 잡으면 앱이 죽는다 — 어떤 실패든 이 질문의 오류로 보여 준다
+            turn.Error($"Ask 처리 중 예상하지 못한 오류가 났습니다: {ex.GetType().Name}: {ex.Message}");
         }
         finally
         {
@@ -674,7 +774,15 @@ public partial class MainWindow
 
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 1 };
         buttons.Children.Add(AskCopyButton(() => code.Code));
-        if (isSql)
+        if (isSql && tab.Mode == AskMode.Sql)
+        {
+            // SQL 작성 탭: Claude 는 에디터를 건드리지 않는다 — 사용자가 지금 탭의 커서 위치에 넣는다
+            var put = new Button { Classes = { "askMini", "primary" }, Content = "넣기" };
+            ToolTip.SetTip(put, "지금 탭의 커서 위치에 넣습니다 (Ctrl+Z 로 되돌릴 수 있음) · 실행은 F9");
+            put.Click += (_, _) => InsertAskSqlAtCaret(code.Code);
+            buttons.Children.Add(put);
+        }
+        else if (isSql)
         {
             var insert = new Button { Classes = { "askMini" }, Content = "에디터에 넣기" };
             ToolTip.SetTip(insert, "Claude 탭 에디터에 넣습니다 (Ctrl+Z 로 되돌릴 수 있음)");
@@ -822,6 +930,17 @@ public partial class MainWindow
     }
 
     /// <summary>답변의 SQL 을 Claude 탭 에디터로 (되돌리기 가능). <paramref name="run"/> 이면 바로 실행.</summary>
+    private void InsertAskSqlAtCaret(string sql)
+    {
+        if (ActiveView is not { } view)
+        {
+            StatusLabel.Text = "Ask: 열린 쿼리 탭이 없습니다 — 탭을 연 뒤 다시 넣어 주세요";
+            return;
+        }
+        view.InsertAtCaret(sql);
+        StatusLabel.Text = "Ask: 지금 탭의 커서 위치에 SQL 을 넣었습니다 — F9 로 실행";
+    }
+
     private async Task InsertAskSqlAsync(string sql, bool run)
     {
         using var noArgs = JsonDocument.Parse("{}");   // tab 미지정 = Claude 탭
@@ -861,6 +980,10 @@ public partial class MainWindow
         private readonly System.Text.StringBuilder _answer = new();
         private readonly DispatcherTimer _timer;
         private readonly Stopwatch _clock = Stopwatch.StartNew();
+
+        // 쓰는 중인 답변 블록의 미리보기 (글자 단위로 쌓다가 완성본이 오면 마크다운으로 바꾼다)
+        private SelectableTextBlock? _draft;
+        private readonly System.Text.StringBuilder _draftText = new();
 
         private StackPanel? _pendingStep;
         private TextBlock? _pendingIcon;
@@ -963,13 +1086,41 @@ public partial class MainWindow
             RenderStatus();
         }
 
+        /// <summary>쓰는 중인 조각 — 미리보기 블록에 그대로 이어 붙인다.</summary>
+        public void TextDelta(string delta)
+        {
+            if (_finished)
+                return;
+            if (_draft is null)
+            {
+                _draft = new SelectableTextBlock { Classes = { "askBody" }, TextWrapping = TextWrapping.Wrap };
+                _content.Children.Add(_draft);
+            }
+            _draftText.Append(delta);
+            _draft.Text = _draftText.ToString();
+        }
+
+        /// <summary>끝난 블록 — 미리보기가 있으면 그 자리를 완성본(마크다운)으로 바꾼다.</summary>
         public void Text(string text)
         {
+            var at = TakeDraft();
             if (_answer.Length > 0)
                 _answer.Append("\n\n");
             _answer.Append(text.Trim());
             foreach (var block in AskMarkdown.Parse(text))
-                _content.Children.Add(_window.RenderAskBlock(_tab, block));
+                _content.Children.Insert(at++, _window.RenderAskBlock(_tab, block));
+        }
+
+        /// <summary>미리보기를 걷어 내고 그 자리(없으면 맨 끝)를 돌려준다.</summary>
+        private int TakeDraft()
+        {
+            if (_draft is not { } draft)
+                return _content.Children.Count;
+            var at = _content.Children.IndexOf(draft);
+            _content.Children.Remove(draft);
+            _draft = null;
+            _draftText.Clear();
+            return at < 0 ? _content.Children.Count : at;
         }
 
         public void Notice(string message) =>
@@ -1019,6 +1170,9 @@ public partial class MainWindow
         {
             if (_finished)
                 return;
+            // 중지돼 완성본이 안 온 조각은 받은 데까지 마크다운으로 남긴다
+            if (_draft is not null && _draftText.ToString() is { Length: > 0 } partial)
+                Text(partial);
             _finished = true;
             _timer.Stop();
             _clock.Stop();
@@ -1097,6 +1251,8 @@ public partial class MainWindow
     private sealed class AskPanelObserver(AskTurnView turn) : IAskObserver
     {
         public void Text(string text) => turn.Text(text);
+
+        public void TextDelta(string delta) => turn.TextDelta(delta);
 
         public void ToolStarted(string tool, string inputJson) => turn.ToolStarted(tool, inputJson);
 

@@ -10,9 +10,14 @@ public class AskPolicyTests
     [InlineData("list_tables")]
     [InlineData("describe_table")]
     [InlineData("validate_sql")]
-    [InlineData("set_editor")]
-    public void SqlMode_AllowsSchemaAndEditorTools(string tool) =>
+    [InlineData("get_editor")]
+    public void SqlMode_AllowsSchemaAndReadOnlyEditorTools(string tool) =>
         Assert.True(AskPolicy.Allows(AskMode.Sql, tool));
+
+    // SQL 작성 탭은 에디터를 건드리지 않는다 — SQL 은 답에 보여 주고 사용자가 [넣기] 로 넣는다
+    [Fact]
+    public void SqlMode_RejectsSetEditor() =>
+        Assert.False(AskPolicy.Allows(AskMode.Sql, "set_editor"));
 
     // SQL 모드는 DB 에 문장을 보내는 도구를 쓰면 안 된다 — 실행은 사용자가 F9 로
     [Theory]

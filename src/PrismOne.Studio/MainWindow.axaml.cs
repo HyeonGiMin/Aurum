@@ -69,14 +69,18 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         QueryTabs.ItemsSource = _tabs;
+        QueryTabs.AddHandler(Button.ClickEvent, OnQueryTabsButtonClick);
+        QueryTabs.AddHandler(PointerReleasedEvent, OnQueryTabsPointerReleased, handledEventsToo: true);
         ShowCombo.ItemsSource = new[] { "Tables", "Views", "All" };
         ShowCombo.SelectedIndex = 0;
         AddHandler(KeyDownEvent, OnWindowKeyDown, RoutingStrategies.Tunnel);
         HookClaudeControl();   // Claude(MCP) 조작 중 표시·입력 잠금
         Closed += async (_, _) =>
         {
-            await StopMcpAsync();
+            // 띄워 둔 claude 부터 동기로 끈다 — 아래 await 사이에 프로세스가 끝나 버려도 claude 가 남아 돌지 않게
+            StopAskClaudeProcesses();
             CancelAsk();
+            await StopMcpAsync();
             await StopAskServersAsync();
             foreach (var view in AllViews())
                 await view.CloseSessionAsync();
@@ -382,7 +386,8 @@ public partial class MainWindow : Window
         root.Items.Add(favorites);
         root.Items.Add(Sub("View",
             Item("Object Browser (F8)", () => OnMenuToggleBrowser(this, args)),
-            Item("Ask Claude (⌥2)", () => OnMenuToggleAsk(this, args)),
+            Item("Ask Claude — SQL 작성 (⌥2)", () => OnMenuAskSql(this, args)),
+            Item("Ask Claude — 데이터 질문 (⌥3)", () => OnMenuAskData(this, args)),
             Item("Toggle DataGrid/Text/Log View (F12)", () => OnMenuCycleResultView(this, args)),
             new NativeMenuItemSeparator(),
             Item("Toggle Dark Mode", () => OnMenuToggleTheme(this, args))));
@@ -453,6 +458,10 @@ public partial class MainWindow : Window
             CancelAsk();
             return;
         }
+        // Ask 입력창의 Enter 는 그 창 몫이다 (보내기 / Shift+Enter 줄바꿈) — 에디터 실행 단축키
+        // (Shift+Enter Run Script, Ctrl+Enter Run Statement)가 먼저 가로채면 안 된다
+        if (e.Key == Key.Enter && AskInput.IsKeyboardFocusWithin)
+            return;
         var cmdOrCtrl = e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Meta);
         var shift = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
         // Ctrl+F5/F6 은 무수식 F5/F6 보다 먼저 판정해야 한다 (Golden 키맵)
@@ -474,9 +483,14 @@ public partial class MainWindow : Window
         }
         else if (e.Key is Key.D2 or Key.NumPad2 && e.KeyModifiers.HasFlag(KeyModifiers.Alt))
         {
-            // Alt+2 = Ask Claude 패널 (Alt+1 Explorer 옆자리)
+            // Alt+2 = Ask Claude "SQL 작성" (Alt+1 Explorer 옆자리), Alt+3 = "데이터 질문"
             e.Handled = true;
-            OnMenuToggleAsk(sender, e);
+            OnMenuAskSql(sender, e);
+        }
+        else if (e.Key is Key.D3 or Key.NumPad3 && e.KeyModifiers.HasFlag(KeyModifiers.Alt))
+        {
+            e.Handled = true;
+            OnMenuAskData(sender, e);
         }
         else if (e.Key == Key.F7 && cmdOrCtrl)
         {
