@@ -145,6 +145,22 @@ public partial class QueryTabView : UserControl
     /// AvaloniaEdit 의 UndoStack 이 이미 추적하므로 따로 dirty 플래그를 두지 않는다.
     /// </summary>
     public bool IsModified => !Editor.Document.UndoStack.IsOriginalFile;
+
+    /// <summary>이 탭이 연결된 .sql 파일 (열기 / 다른 이름으로 저장 뒤 채워진다). null 이면 아직 파일 없음.</summary>
+    public string? FilePath { get; set; }
+
+    /// <summary>마지막으로 읽거나 쓴 때 파일의 수정 시각 (UTC) — 다른 곳에서 바뀌었는지 볼 때 쓴다.</summary>
+    public DateTime? FileStamp { get; set; }
+
+    /// <summary><see cref="IsModified"/> 가 바뀔 때 — 탭 이름 옆 ● 표시용.</summary>
+    public event Action<QueryTabView>? ModifiedChanged;
+
+    /// <summary>지금 내용을 "저장된 상태"로 표시한다 (Modified 해제).</summary>
+    public void MarkSaved() => Editor.Document.UndoStack.MarkAsOriginalFile();
+
+    /// <summary>지금 내용을 "저장 안 됨"으로 표시한다 — 되살린 탭의 내용이 디스크 파일과 다를 때.</summary>
+    public void MarkUnsaved() => Editor.Document.UndoStack.DiscardOriginalFileMarker();
+
     public event Action<QueryTabView>? InfoChanged;
     public event Action<QueryTabView, int, int>? CaretChanged;
 
@@ -170,6 +186,11 @@ public partial class QueryTabView : UserControl
         Editor.SyntaxHighlighting = SqlHighlighting.For(ThemeBrushes.IsDark);
         EmptyHint.IsVisible = true;   // 새 탭은 미접속 — 다음 행동 안내 (AttachSession 이 끈다)
         _search = AvaloniaEdit.Search.SearchPanel.Install(Editor);   // Ctrl+F 내장
+        Editor.Document.UndoStack.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(AvaloniaEdit.Document.UndoStack.IsOriginalFile))
+                ModifiedChanged?.Invoke(this);
+        };
         Editor.TextArea.Caret.PositionChanged += (_, _) =>
             CaretChanged?.Invoke(this, Editor.TextArea.Caret.Line, Editor.TextArea.Caret.Column);
         // 실행 중 경과 시간을 상태바에 실시간 표시 (Golden 의 Running… + 타이머)

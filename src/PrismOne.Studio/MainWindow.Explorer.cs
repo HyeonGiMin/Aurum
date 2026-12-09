@@ -193,7 +193,7 @@ public partial class MainWindow
         {
             e.Handled = true;
             if (button.FindAncestorOfType<TabItem>() is { Content: QueryTabView view } item)
-                await CloseTabAsync(item, view);
+                await TryCloseTabAsync(item, view);
         }
         else if (button.Classes.Contains("tabStripAdd"))
         {
@@ -207,24 +207,37 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>탭 이름을 가운데 단추로 누르면 닫는다 (브라우저·IDE 와 같게).</summary>
+    /// <summary>
+    /// 탭 이름을 가운데 단추로 누르면 닫고(브라우저·IDE 와 같게), 오른쪽 단추면 탭 메뉴
+    /// (이름 바꾸기·저장·복제·닫기 — MainWindow.Tabs.cs).
+    /// </summary>
     private async void OnQueryTabsPointerReleased(object? sender, PointerReleasedEventArgs e)
     {
-        if (e.InitialPressMouseButton != MouseButton.Middle
+        // 탭 본문(에디터·그리드)의 클릭은 그쪽 몫 — 탭 머리에서 난 것만 본다
+        if ((e.Source as Visual)?.FindAncestorOfType<QueryTabView>(includeSelf: true) is not null
             || (e.Source as Visual)?.FindAncestorOfType<TabItem>(includeSelf: true) is not { Content: QueryTabView view } item)
             return;
-        e.Handled = true;
-        await CloseTabAsync(item, view);
+        if (e.InitialPressMouseButton == MouseButton.Middle)
+        {
+            e.Handled = true;
+            await TryCloseTabAsync(item, view);
+        }
+        else if (e.InitialPressMouseButton == MouseButton.Right)
+        {
+            e.Handled = true;
+            ShowTabContextMenu(item);
+        }
     }
 
-    /// <summary>탭줄 오른쪽 ⋯ — 탭 목록(Golden 의 드롭다운) + 탭 닫기.</summary>
+    /// <summary>탭줄 오른쪽 ⋯ — 탭 목록(Golden 의 드롭다운) + 탭 닫기 · 닫은 탭 다시 열기.</summary>
     private void ShowTabMenu(Control anchor)
     {
         var flyout = new MenuFlyout();
         foreach (var tab in _tabs)
         {
             var current = ReferenceEquals(tab, QueryTabs.SelectedItem);
-            var item = new MenuItem { Header = $"{(current ? "✓ " : "     ")}{tab.Header}" };
+            var dirty = tab.Classes.Contains("dirty") ? " ●" : "";
+            var item = new MenuItem { Header = $"{(current ? "✓ " : "     ")}{MenuText(TabTitle(tab, "…"))}{dirty}" };
             var target = tab;
             item.Click += (_, _) => QueryTabs.SelectedItem = target;
             flyout.Items.Add(item);
@@ -239,6 +252,9 @@ public partial class MainWindow
             closeOthers.Click += async (_, _) => await CloseOtherTabsAsync();
             flyout.Items.Add(closeOthers);
         }
+        var reopen = new MenuItem { Header = ReopenClosedTabHeader(), IsEnabled = _closedTabs.Count > 0 };
+        reopen.Click += async (_, _) => await ReopenClosedTabAsync();
+        flyout.Items.Add(reopen);
         flyout.ShowAt(anchor);
     }
 
@@ -248,7 +264,7 @@ public partial class MainWindow
         foreach (var tab in _tabs.Where(t => !ReferenceEquals(t, keep)).ToList())
         {
             if (tab.Content is QueryTabView view)
-                await CloseTabAsync(tab, view);
+                await TryCloseTabAsync(tab, view);
         }
     }
 

@@ -185,6 +185,12 @@ public partial class MainWindow
                     ("title", "string", "tab title", false),
                     ("sql", "string", "initial SQL", false)),
                 McpNewTabAsync),
+            Tool(controlsUi, "rename_tab",
+                "Rename a query tab (the label on the tab strip). Does not touch any file.",
+                Schema(
+                    ("title", "string", $"new tab title (at most {MaxTabTitleLength} characters)", true),
+                    TabProperty()),
+                McpRenameTabAsync),
             Tool(controlsUi, "run_query",
                 "Show the SQL in the editor and execute it (script: all statements in order). " +
                 "Plain SELECT runs immediately; anything else requires the user's approval. " +
@@ -312,7 +318,7 @@ public partial class MainWindow
             tabs.Add(new JsonObject
             {
                 ["tab"] = i + 1,
-                ["title"] = _tabs[i].Header as string ?? "",
+                ["title"] = TabTitle(_tabs[i], ""),
                 ["active"] = ReferenceEquals(QueryTabs.SelectedItem, _tabs[i]),
                 ["claudeTab"] = ReferenceEquals(_tabs[i].Tag, ClaudeTabTag),
                 ["connected"] = view.IsConnected,
@@ -490,8 +496,22 @@ public partial class MainWindow
         return Ok(new JsonObject
         {
             ["tab"] = _tabs.Count,
-            ["title"] = _tabs[^1].Header as string ?? "",
+            ["title"] = TabTitle(_tabs[^1], ""),
         });
+    }
+
+    private async Task<McpToolResult> McpRenameTabAsync(JsonElement args, CancellationToken ct)
+    {
+        if (Str(args, "title")?.Trim() is not { Length: > 0 } title)
+            return McpToolResult.Error("`title` is required.");
+        if (title.Length > MaxTabTitleLength)
+            return McpToolResult.Error($"`title` must be at most {MaxTabTitleLength} characters.");
+        if (await ResolveTabAsync(args, create: false) is not { } target)
+            return NoTab(args);
+        if (ReferenceEquals(target.Item, _renamingTab))
+            return McpToolResult.Error("The user is renaming this tab right now. Try again later.");
+        target.Item.Header = title;
+        return Ok(new JsonObject { ["tab"] = TabNo(target), ["title"] = title });
     }
 
     // ---------- 실행 도구 ----------

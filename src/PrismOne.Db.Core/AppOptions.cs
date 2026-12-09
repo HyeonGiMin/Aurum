@@ -45,6 +45,12 @@ public sealed class AppOptions
     public bool CheckUpdatesOnStartup { get; set; } = true;
 
     /// <summary>
+    /// 앱을 다시 켜면 지난번 Query 탭(이름·SQL·파일 연결, 저장 안 한 내용까지)을 되살린다.
+    /// 켜 두면 종료할 때 "저장하지 않고 종료할까요?" 를 묻지 않는다 (내용이 다음 실행에 돌아온다).
+    /// </summary>
+    public bool RestoreTabsOnStartup { get; set; } = true;
+
+    /// <summary>
     /// 자동완성 팝업을 언제 띄울지. Golden 은 <b>손으로 부를 때만</b>(Ctrl+Space) 띄우므로
     /// 그 습관을 그대로 쓰고 싶으면 <see cref="PrismOne.Db.Core.CompletionTrigger.Manual"/> 로 둔다.
     /// 기본은 Auto — '.' 과 FROM/JOIN 뒤에서 알아서 뜬다.
@@ -137,6 +143,8 @@ public sealed class WorkspaceTab
     public string Title { get; set; } = "";
     public string Sql { get; set; } = "";
     public bool IsPrivate { get; set; }
+    /// <summary>탭이 연결된 .sql 파일 — 없으면 null (예전 워크스페이스 파일과 호환).</summary>
+    public string? FilePath { get; set; }
 }
 
 public sealed class Workspace

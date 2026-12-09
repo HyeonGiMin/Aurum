@@ -22,6 +22,7 @@ public static class AskSteps
             "get_editor" => ("에디터 읽기", TabDetail(args)),
             "set_editor" => ("에디터에 SQL 넣기", FirstLine(Arg(args, "sql"))),
             "new_tab" => ("새 탭 열기", Arg(args, "title")),
+            "rename_tab" => ("탭 이름 바꾸기", Arg(args, "title")),
             "run_query" => ("쿼리 실행", FirstLine(Arg(args, "sql"))),
             "get_results" => ("결과 읽기", TabDetail(args)),
             "commit" => ("커밋 요청", TabDetail(args)),

@@ -71,6 +71,7 @@ public partial class MainWindow : Window
         QueryTabs.ItemsSource = _tabs;
         QueryTabs.AddHandler(Button.ClickEvent, OnQueryTabsButtonClick);
         QueryTabs.AddHandler(PointerReleasedEvent, OnQueryTabsPointerReleased, handledEventsToo: true);
+        HookTabManagement();   // 우클릭 메뉴·이름 바꾸기·저장 확인 (MainWindow.Tabs.cs)
         ShowCombo.ItemsSource = new[] { "Tables", "Views", "All" };
         ShowCombo.SelectedIndex = 0;
         AddHandler(KeyDownEvent, OnWindowKeyDown, RoutingStrategies.Tunnel);
@@ -102,7 +103,8 @@ public partial class MainWindow : Window
         if (Environment.GetEnvironmentVariable("IAPDM_SHOT_DIR") is null)
             Opened += async (_, _) =>
             {
-                if (_tabs.Count == 0)
+                // 지난번 탭을 되살린다 (Options 에서 끌 수 있다) — 없으면 빈 탭 하나
+                if (_tabs.Count == 0 && !await RestoreSessionAsync())
                     await NewTabAsync(null);
                 // Claude Code 용 MCP 서버 (Tools > MCP Server 에서 켠 경우만)
                 StartMcpIfEnabled();
@@ -255,7 +257,7 @@ public partial class MainWindow : Window
     private async void OnMenuCloseTab(object? sender, RoutedEventArgs e)
     {
         if (QueryTabs.SelectedItem is TabItem item && item.Content is QueryTabView view)
-            await CloseTabAsync(item, view);
+            await TryCloseTabAsync(item, view);
     }
 
     private async Task<QueryTabView> NewTabAsync(ConnectionProfile? profile, string? title = null, string? sql = null, bool isPrivate = false)
@@ -280,6 +282,7 @@ public partial class MainWindow : Window
         QueryTabs.SelectedItem = item;
         if (sql is not null)
             view.SetSql(sql);
+        TrackTab(item, view);
         if (isPrivate && profile is not null)
             await view.ConnectPrivateAsync(profile);
         else if (_sharedSession is not null)
@@ -325,7 +328,9 @@ public partial class MainWindow : Window
             Item("Close Tab (⌘W)", () => OnMenuCloseTab(this, args)),
             new NativeMenuItemSeparator(),
             Item("Open Script… (⌘O)", () => OnMenuOpen(this, args)),
-            Item("Save Script As… (⌘S)", () => OnMenuSave(this, args)),
+            Item("Reopen Closed Tab", () => OnMenuReopenClosedTab(this, args)),
+            Item("Save Script (⌘S)", () => OnMenuSave(this, args)),
+            Item("Save Script As…", () => OnMenuSaveAs(this, args)),
             new NativeMenuItemSeparator(),
             Item("Open Workspace…", () => OnMenuOpenWorkspace(this, args)),
             Item("Save Workspace…", () => OnMenuSaveWorkspace(this, args))));
@@ -451,6 +456,9 @@ public partial class MainWindow : Window
         // Claude 가 조작 중이면 사용자 키는 막는다 (Esc 만 "중지")
         if (HandleLockedKey(e))
             return;
+        // 탭 이름을 고치는 중이면 키는 그 입력칸 몫 (Shift+Enter 실행 등이 가로채면 안 된다)
+        if (_renamingTab is not null)
+            return;
         if (e.Key == Key.Escape && AskBusy)
         {
             // Ask 패널이 답을 만드는 중이면 Esc 가 중지
@@ -546,7 +554,7 @@ public partial class MainWindow : Window
             if (QueryTabs.SelectedItem is TabItem item && item.Content is QueryTabView view)
             {
                 e.Handled = true;
-                _ = CloseTabAsync(item, view);
+                _ = TryCloseTabAsync(item, view);
             }
         }
         else if (e.Key == Key.Tab && cmdOrCtrl)
@@ -734,7 +742,7 @@ public partial class MainWindow : Window
             StatusLabel.Text = "인쇄할 SQL 이 없습니다";
             return;
         }
-        var title = (QueryTabs.SelectedItem as TabItem)?.Header as string ?? "Query";
+        var title = QueryTabs.SelectedItem is TabItem printed ? TabTitle(printed, "Query") : "Query";
         OpenPrintPage(PrintRenderer.RenderSql(sql, title, ConnectionSubtitle(), DateTimeOffset.Now, auto), "sql");
     }
 
@@ -746,7 +754,7 @@ public partial class MainWindow : Window
             return;
         }
         var (columns, rows) = view.LoadedSnapshot();
-        var title = (QueryTabs.SelectedItem as TabItem)?.Header as string ?? "Result";
+        var title = QueryTabs.SelectedItem is TabItem printed ? TabTitle(printed, "Result") : "Result";
         OpenPrintPage(
             PrintRenderer.RenderGrid(columns, rows, title, ConnectionSubtitle(), DateTimeOffset.Now, auto),
             "grid");
@@ -958,9 +966,10 @@ public partial class MainWindow : Window
                 if (item.Content is not QueryTabView view) continue;
                 workspace.Tabs.Add(new WorkspaceTab
                 {
-                    Title = item.Header as string ?? "Query",
+                    Title = TabTitle(item, "Query"),
                     Sql = view.GetSql(),
                     IsPrivate = view.IsPrivateSession,
+                    FilePath = view.FilePath,
                 });
             }
             workspace.Save(file.Path.LocalPath);
@@ -990,10 +999,13 @@ public partial class MainWindow : Window
         foreach (var item in _tabs.ToList())
         {
             if (item.Content is QueryTabView view)
-                await CloseTabAsync(item, view);
+                await TryCloseTabAsync(item, view);
         }
         foreach (var tab in workspace.Tabs)
-            await NewTabAsync(_profile, tab.Title, tab.Sql, tab.IsPrivate && _profile is not null);
+        {
+            var view = await NewTabAsync(_profile, tab.Title, tab.Sql, tab.IsPrivate && _profile is not null);
+            AttachWorkspaceFile(view, tab);
+        }
         StatusLabel.Text = $"Workspace loaded: {files[0].Name} ({workspace.Tabs.Count} tabs)" +
                            (workspace.Connection is { } c ? $" · saved with {c}" : "");
     }
@@ -1542,63 +1554,6 @@ public partial class MainWindow : Window
     private void OnMenuRedo(object? sender, RoutedEventArgs e) => ActiveView?.EditorRedo();
 
     // ---------- Script file open/save ----------
-
-    private static readonly FilePickerFileType SqlFileType = new("SQL Script") { Patterns = ["*.sql"] };
-
-    private async void OnMenuOpen(object? sender, RoutedEventArgs e)
-    {
-        if (_profile is not { } profile)
-            return;
-        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
-        {
-            Title = "Open Script",
-            FileTypeFilter = [SqlFileType],
-            AllowMultiple = false,
-        });
-        if (files.Count == 0)
-            return;
-        try
-        {
-            await using var stream = await files[0].OpenReadAsync();
-            using var reader = new System.IO.StreamReader(stream);
-            var sql = await reader.ReadToEndAsync();
-            await NewTabAsync(profile, files[0].Name, sql);
-        }
-        catch (Exception ex)
-        {
-            StatusLabel.Text = $"Open failed: {ex.Message}";
-        }
-    }
-
-    private async void OnMenuSave(object? sender, RoutedEventArgs e)
-    {
-        if (ActiveView is not { } view)
-            return;
-        var suggested = (QueryTabs.SelectedItem as TabItem)?.Header as string ?? "script";
-        if (!suggested.EndsWith(".sql", StringComparison.OrdinalIgnoreCase))
-            suggested += ".sql";
-        var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
-        {
-            Title = "Save Script As",
-            SuggestedFileName = suggested,
-            DefaultExtension = "sql",
-            FileTypeChoices = [SqlFileType],
-        });
-        if (file is null)
-            return;
-        try
-        {
-            await using var stream = await file.OpenWriteAsync();
-            await using var writer = new System.IO.StreamWriter(stream);
-            await writer.WriteAsync(view.GetSql());
-            StatusLabel.Text = $"Saved {file.Name}";
-            Toast.Show(this, "저장 완료", file.Name);
-        }
-        catch (Exception ex)
-        {
-            StatusLabel.Text = $"Save failed: {ex.Message}";
-        }
-    }
 
     // ---------- Export / misc ----------
 

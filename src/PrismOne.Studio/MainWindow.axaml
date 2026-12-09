@@ -19,7 +19,10 @@
         <MenuItem Header="Close Tab" InputGesture="Ctrl+W" Click="OnMenuCloseTab"/>
         <Separator/>
         <MenuItem Header="Open Script…" InputGesture="Ctrl+O" Click="OnMenuOpen"/>
-        <MenuItem Header="Save Script As…" InputGesture="Ctrl+S" Click="OnMenuSave"/>
+        <MenuItem Name="RecentScriptsMenu" Header="Recent Scripts"/>
+        <MenuItem Header="Reopen Closed Tab" Click="OnMenuReopenClosedTab"/>
+        <MenuItem Header="Save Script" InputGesture="Ctrl+S" Click="OnMenuSave"/>
+        <MenuItem Header="Save Script As…" Click="OnMenuSaveAs"/>
         <Separator/>
         <MenuItem Header="Open Workspace…" Click="OnMenuOpenWorkspace"/>
         <MenuItem Header="Save Workspace…" Click="OnMenuSaveWorkspace"/>
@@ -143,7 +146,7 @@
           </Canvas></Viewbox>
         </Button>
 
-        <Button Name="SaveButton" Classes="tool" Click="OnMenuSave" ToolTip.Tip="Save Script As… (Ctrl+S)">
+        <Button Name="SaveButton" Classes="tool" Click="OnMenuSave" ToolTip.Tip="Save Script (Ctrl+S)">
           <Viewbox Width="17" Height="17"><Canvas Width="24" Height="24">
             <Path Data="{StaticResource IconFloppyBody}" Fill="{DynamicResource FloppyBlueBrush}"/>
             <Path Data="{StaticResource IconFloppySlot}" Fill="White"/>
@@ -486,16 +489,24 @@
           </ControlTemplate>
         </TabControl.Template>
         <TabControl.Styles>
-          <!-- 탭 이름 옆 닫기 단추 — Header 는 문자열 그대로 둔다 (제목으로 여기저기서 읽는다) -->
+          <!-- 탭 이름 옆 닫기 단추 — Header 는 문자열 그대로 둔다 (제목으로 여기저기서 읽는다).
+               더블클릭 = 이름 바꾸기, 오른쪽 단추 = 탭 메뉴 (MainWindow.Tabs.cs) -->
           <Style Selector="TabItem">
             <Setter Property="HeaderTemplate">
               <DataTemplate x:DataType="x:String">
                 <StackPanel Orientation="Horizontal" Spacing="6">
                   <TextBlock Text="{Binding}" VerticalAlignment="Center"/>
+                  <TextBlock Classes="dirtyMark" Text="●" FontSize="9" IsVisible="False"
+                             VerticalAlignment="Center" ToolTip.Tip="저장하지 않은 변경"/>
                   <Button Classes="tabClose" Content="✕" ToolTip.Tip="Close Tab (Ctrl+W)"/>
                 </StackPanel>
               </DataTemplate>
             </Setter>
+          </Style>
+          <!-- 파일에 붙은 탭이 저장 뒤 바뀌면 ● -->
+          <Style Selector="TabItem.dirty TextBlock.dirtyMark">
+            <Setter Property="IsVisible" Value="True"/>
+            <Setter Property="Foreground" Value="{DynamicResource TabItemHeaderSelectedPipeFill}"/>
           </Style>
         </TabControl.Styles>
       </TabControl>
@@ -672,54 +683,6 @@
           <Style Selector="Button.askIcon:disabled /template/ ContentPresenter#PART_ContentPresenter">
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="Opacity" Value="0.45"/>
-          </Style>
-
-          <!-- 탭 (SQL 작성 · 데이터 질문) — 고른 탭은 강조색 밑줄 -->
-          <Style Selector="Button.askTab">
-            <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}"/>
-            <Setter Property="FontSize" Value="12.5"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Focusable" Value="False"/>
-            <Setter Property="Template">
-              <ControlTemplate>
-                <Border Background="Transparent" Padding="2,6,2,0">
-                  <StackPanel Spacing="7">
-                    <ContentPresenter Name="Label" Content="{TemplateBinding Content}"
-                                      Foreground="{TemplateBinding Foreground}"
-                                      FontSize="{TemplateBinding FontSize}"
-                                      FontWeight="{TemplateBinding FontWeight}"
-                                      HorizontalAlignment="Center"/>
-                    <Border Name="Underline" Height="2" CornerRadius="1,1,0,0" Background="Transparent"/>
-                  </StackPanel>
-                </Border>
-              </ControlTemplate>
-            </Setter>
-          </Style>
-          <Style Selector="Button.askTab:pointerover">
-            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
-          </Style>
-          <Style Selector="Button.askTab.selected">
-            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
-            <Setter Property="FontWeight" Value="SemiBold"/>
-          </Style>
-          <Style Selector="Button.askTab.selected /template/ Border#Underline">
-            <Setter Property="Background" Value="#D97757"/>
-          </Style>
-          <!-- 답하는 중인 탭의 점 -->
-          <Style Selector="Ellipse.askBusyDot">
-            <Setter Property="Width" Value="6"/>
-            <Setter Property="Height" Value="6"/>
-            <Setter Property="Fill" Value="#D97757"/>
-            <Setter Property="VerticalAlignment" Value="Center"/>
-          </Style>
-          <Style Selector="Ellipse.askBusyDot.on">
-            <Style.Animations>
-              <Animation Duration="0:0:1.1" IterationCount="Infinite">
-                <KeyFrame Cue="0%"><Setter Property="Opacity" Value="1"/></KeyFrame>
-                <KeyFrame Cue="50%"><Setter Property="Opacity" Value="0.3"/></KeyFrame>
-                <KeyFrame Cue="100%"><Setter Property="Opacity" Value="1"/></KeyFrame>
-              </Animation>
-            </Style.Animations>
           </Style>
 
           <!-- 결과 값 공유 스위치 -->
@@ -1027,25 +990,26 @@
         </Border.Styles>
 
         <DockPanel>
-          <!-- 머리: 제목 · 새 대화 · 닫기 / 탭 (탭마다 대화가 따로다) -->
+          <!-- 머리: 제목 · 지금 모드 · 새 대화 · 닫기 (모드는 툴바 ✦ SQL / ✦ Agent 로 고른다 — 모드마다 대화가 따로다) -->
           <Border DockPanel.Dock="Top" BorderThickness="0,0,0,1"
                   BorderBrush="{DynamicResource ChromeBorderBrush}">
             <StackPanel>
-              <Grid ColumnDefinitions="*,Auto,Auto,Auto" Margin="14,9,7,3">
+              <Grid ColumnDefinitions="*,Auto,Auto,Auto" Margin="14,9,7,9">
                 <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
                   <TextBlock Text="✦" Foreground="#D97757" FontSize="15" VerticalAlignment="Center"/>
                   <TextBlock Text="Ask Claude" FontSize="13.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                  <TextBlock Name="AskModeLabel" FontSize="12" FontWeight="SemiBold" Foreground="#D97757"
+                             VerticalAlignment="Center" ToolTip.Tip="툴바의 ✦ SQL / ✦ Agent (Alt+2 / Alt+3) 로 바꿉니다"/>
                   <TextBlock Name="AskModelLabel" Classes="askMuted" FontSize="10.5" VerticalAlignment="Center"
                              Margin="1,1,0,0" ToolTip.Tip="모델 · 생각 깊이 (⚙ 에서 바꿉니다)"/>
                 </StackPanel>
                 <Button Grid.Column="1" Name="AskNewChatButton" Classes="askIcon" Content="＋ 새 대화"
-                        Click="OnAskNewChat" ToolTip.Tip="이 탭의 대화를 지우고 새로 시작합니다"/>
+                        Click="OnAskNewChat" ToolTip.Tip="이 모드의 대화를 지우고 새로 시작합니다"/>
                 <Button Grid.Column="2" Classes="askIcon" Content="⚙" FontSize="13"
                         Click="OnAskSettingsClick" ToolTip.Tip="모델 · 생각 깊이 · Claude Code 로그인"/>
                 <Button Grid.Column="3" Classes="askIcon" Content="✕"
                         Click="OnMenuToggleAsk" ToolTip.Tip="닫기"/>
               </Grid>
-              <StackPanel Name="AskTabStrip" Orientation="Horizontal" Spacing="20" Margin="14,0,14,0"/>
             </StackPanel>
           </Border>
 
