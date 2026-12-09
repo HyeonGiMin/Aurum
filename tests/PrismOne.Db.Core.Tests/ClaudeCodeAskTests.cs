@@ -34,6 +34,46 @@ public class ClaudeStreamReaderTests
     }
 
     [Fact]
+    public void Feed_PartialMessages_StreamTextDeltas()
+    {
+        var observer = new RecordingObserver();
+        var reader = new ClaudeStreamReader(observer);
+
+        reader.Feed("""{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"pat"}}}""");
+        reader.Feed("""{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"ient"}}}""");
+        reader.Feed("""{"type":"stream_event","event":{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{"}}}""");
+        reader.Feed("""{"type":"assistant","message":{"content":[{"type":"text","text":"patient"}]}}""");
+
+        // 조각은 미리보기로, 끝난 블록은 그대로 한 번 더 (화면이 미리보기를 완성본으로 바꾼다)
+        Assert.Equal(["delta:pat", "delta:ient", "text:patient"], observer.Events);
+    }
+
+    [Fact]
+    public void Feed_ResumeTargetMissing_IsLeftToTheCaller()
+    {
+        // claude --resume <없는 세션> 의 실제 이벤트 — 화면에 바로 띄우지 않고 부른 쪽이 "새 대화로 다시" 를 고르게 남긴다
+        var observer = new RecordingObserver();
+        var reader = new ClaudeStreamReader(observer);
+
+        reader.Feed("""{"type":"result","subtype":"error_during_execution","is_error":true,"num_turns":0,"session_id":"gone","errors":["No conversation found with session ID: gone"],"startup_failure_reason":"resume_target_not_found"}""");
+
+        Assert.Empty(observer.Events);
+        Assert.True(reader.GotResult);
+        Assert.True(reader.ResumeTargetMissing);
+    }
+
+    [Fact]
+    public void Feed_ErrorWithoutResultText_ShowsErrorsArray()
+    {
+        var observer = new RecordingObserver();
+
+        new ClaudeStreamReader(observer).Feed(
+            """{"type":"result","subtype":"error_during_execution","is_error":true,"num_turns":0,"errors":["MCP config file not found"]}""");
+
+        Assert.Equal("error:Claude Code 오류: MCP config file not found", Assert.Single(observer.Events));
+    }
+
+    [Fact]
     public void Feed_ToolError_IsMarked()
     {
         var observer = new RecordingObserver();
@@ -69,16 +109,113 @@ public class ClaudeStreamReaderTests
     }
 }
 
+public class ClaudeCodeProtocolTests
+{
+    [Fact]
+    public void UserMessage_IsOneStreamJsonLine()
+    {
+        var line = ClaudeCodeAsk.UserMessage("첫 줄\n둘째 줄");
+
+        Assert.DoesNotContain('\n', line);   // 한 줄 = 메시지 하나
+        var root = JsonDocument.Parse(line).RootElement;
+        Assert.Equal("user", root.GetProperty("type").GetString());
+        var content = root.GetProperty("message").GetProperty("content")[0];
+        Assert.Equal("text", content.GetProperty("type").GetString());
+        Assert.Equal("첫 줄\n둘째 줄", content.GetProperty("text").GetString());
+    }
+
+    [Fact]
+    public void InterruptRequest_IsControlRequest()
+    {
+        var root = JsonDocument.Parse(ClaudeCodeAsk.InterruptRequest("r-1")).RootElement;
+
+        Assert.Equal("control_request", root.GetProperty("type").GetString());
+        Assert.Equal("r-1", root.GetProperty("request_id").GetString());
+        Assert.Equal("interrupt", root.GetProperty("request").GetProperty("subtype").GetString());
+    }
+
+    [Fact]
+    public void ProcessKey_IgnoresResumedSession()
+    {
+        // 첫 질문 뒤 세션 id 가 생겨도 같은 프로세스를 계속 쓴다 — 설정이 바뀔 때만 새로 띄운다
+        var a = ClaudeCodeAsk.ProcessKey("claude", "/w", "/tmp/c.json", ["x"], new AskSettings());
+        var b = ClaudeCodeAsk.ProcessKey("claude", "/w", "/tmp/c.json", ["x"], new AskSettings());
+        var otherModel = ClaudeCodeAsk.ProcessKey("claude", "/w", "/tmp/c.json", ["x"], new AskSettings { Model = "opus" });
+
+        Assert.Equal(a, b);
+        Assert.NotEqual(a, otherModel);
+    }
+}
+
+public class ClaudeCodeProcessTests
+{
+    private static ClaudeCodeProcess StartIdle() =>
+        OperatingSystem.IsWindows()
+            ? ClaudeCodeProcess.Start("cmd.exe", Path.GetTempPath(), ["/c", "more"])
+            : ClaudeCodeProcess.Start("cat", Path.GetTempPath(), []);
+
+    // 앱을 닫는 중 정리된 프로세스에 중지 요청을 보내도 앱이 죽지 않게 — IOException 하나로 알린다
+    [Fact]
+    public async Task SendAsync_AfterDispose_ThrowsIOException()
+    {
+        var process = StartIdle();
+        process.Dispose();
+
+        await Assert.ThrowsAsync<IOException>(() => process.SendAsync("{}", CancellationToken.None));
+        Assert.Null(await process.ReadLineAsync(CancellationToken.None));
+    }
+
+    // 앞 턴이 남긴 줄은 다음 질문 전에 버린다 — 다음 턴이 남의 result 로 끝나지 않게
+    [Fact]
+    public async Task DrainPending_DropsLeftoverLines()
+    {
+        using var process = StartIdle();
+        await process.SendAsync("leftover", CancellationToken.None);
+        await Task.Delay(500);
+
+        var dropped = process.DrainPending();
+
+        Assert.True(dropped >= 1);
+        await process.SendAsync("fresh", CancellationToken.None);
+        using var wait = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        Assert.Equal("fresh", (await process.ReadLineAsync(wait.Token))?.Trim());
+    }
+}
+
 public class ClaudeCodeArgumentsTests
 {
+    // ask.json 을 손으로 고친 값이 cmd(claude.cmd) 인자로 새지 않게 — 모델 이름 모양만 받는다
+    [Theory]
+    [InlineData("sonnet\" & calc")]
+    [InlineData("opus|whoami")]
+    public void BuildArguments_IgnoresMalformedModel(string model)
+    {
+        var args = ClaudeCodeAsk.BuildArguments("/tmp/c.json", [], new AskSettings { Model = model }, null);
+
+        Assert.DoesNotContain("--model", args);
+    }
+
+    [Theory]
+    [InlineData("claude-sonnet-4-5")]
+    [InlineData("opus[1m]")]
+    public void BuildArguments_KeepsWellFormedModel(string model)
+    {
+        var args = ClaudeCodeAsk.BuildArguments("/tmp/c.json", [], new AskSettings { Model = model }, null);
+
+        Assert.Equal(model, args[args.ToList().IndexOf("--model") + 1]);
+    }
+
     [Fact]
     public void BuildArguments_LocksClaudeCodeDownToAurumTools()
     {
         var args = ClaudeCodeAsk.BuildArguments(
-            "질문", "/tmp/ask-mcp.json", ["mcp__aurum__list_tables", "mcp__aurum__set_editor"],
+            "/tmp/ask-mcp.json", ["mcp__aurum__list_tables", "mcp__aurum__set_editor"],
             new AskSettings(), resumeSessionId: null);
 
-        Assert.Equal("질문", ValueOf(args, "-p"));
+        // VS Code 확장과 같은 방식 — 프로세스 하나를 띄워 두고 질문은 stdin 으로 (인자에 질문 없음)
+        Assert.Equal("-p", args[0]);
+        Assert.Equal("stream-json", ValueOf(args, "--input-format"));
+        Assert.Contains("--include-partial-messages", args);       // 답을 글자 단위로
         Assert.Equal("", ValueOf(args, "--tools"));                 // 파일·셸·웹 도구 없음
         Assert.Contains("--strict-mcp-config", args);              // 사용자 MCP 서버 안 씀
         Assert.Equal("/tmp/ask-mcp.json", ValueOf(args, "--mcp-config"));
@@ -93,7 +230,7 @@ public class ClaudeCodeArgumentsTests
     public void BuildArguments_ResumesSessionAndUsesConfiguredModel()
     {
         var args = ClaudeCodeAsk.BuildArguments(
-            "q", "/tmp/c.json", [], new AskSettings { Model = "sonnet", Effort = "low" }, "sess-42");
+            "/tmp/c.json", [], new AskSettings { Model = "sonnet", Effort = "low" }, "sess-42");
 
         Assert.Equal("sess-42", ValueOf(args, "--resume"));
         Assert.Equal("sonnet", ValueOf(args, "--model"));
@@ -103,9 +240,9 @@ public class ClaudeCodeArgumentsTests
     [Fact]
     public void AllowedToolNames_SqlModeOmitsExecution()
     {
-        var names = AskPolicy.AllowedToolNames(AskMode.Sql, "aurum", ["list_tables", "run_query", "set_editor"]);
+        var names = AskPolicy.AllowedToolNames(AskMode.Sql, "aurum", ["list_tables", "run_query", "set_editor", "get_editor"]);
 
-        Assert.Equal(["mcp__aurum__list_tables", "mcp__aurum__set_editor"], names);
+        Assert.Equal(["mcp__aurum__list_tables", "mcp__aurum__get_editor"], names);
     }
 
     private static string ValueOf(IReadOnlyList<string> args, string flag) => args[args.ToList().IndexOf(flag) + 1];
@@ -135,6 +272,7 @@ public class AskPolicyWrapTests
     [InlineData("commit")]
     [InlineData("rollback")]
     [InlineData("new_tab")]
+    [InlineData("set_editor")]
     public async Task Wrap_SqlTabServer_NeverRunsExecutionTools(string tool)
     {
         var (tools, runs) = Wrapped(tool, AskMode.Sql);
@@ -163,7 +301,7 @@ public class AskPolicyWrapTests
     [Fact]
     public async Task Wrap_SqlTabServer_StillRunsSchemaAndEditorTools()
     {
-        var (tools, runs) = Wrapped("set_editor", AskMode.Sql);
+        var (tools, runs) = Wrapped("get_editor", AskMode.Sql);
 
         Assert.False((await tools[0].Handler(NoArgs, CancellationToken.None)).IsError);
         Assert.Equal(1, runs());
@@ -245,16 +383,31 @@ public class ClaudeCodeAskLiveTests
         // Act
         await ask.AskAsync(claude, dir, config,
             AskPolicy.AllowedToolNames(AskMode.Sql, "aurum", tools.Select(t => t.Name)),
-            "study 테이블에서 최근 7일 건수를 날짜별로 세는 SQL 을 에디터에 넣어줘",
+            "study 테이블에서 최근 7일 건수를 날짜별로 세는 SQL 써줘",
             AskMode.Sql, false, new AskSettings { Model = "sonnet", Effort = "low" }, observer,
             new CancellationTokenSource(TimeSpan.FromMinutes(3)).Token);
 
         // Assert
         Assert.DoesNotContain(observer.Events, e => e.StartsWith("error:", StringComparison.Ordinal));
         Assert.Contains(observer.Events, e => e.StartsWith("tool:describe_table", StringComparison.Ordinal));
-        Assert.Contains(observer.Events, e => e.StartsWith("tool:set_editor", StringComparison.Ordinal));
+        Assert.DoesNotContain(observer.Events, e => e.StartsWith("tool:set_editor", StringComparison.Ordinal));
         Assert.False(runQueryCalled);
         Assert.NotNull(ask.SessionId);
+
+        // 두 번째 질문 — 띄워 둔 프로세스에 stdin 으로 보내 같은 세션으로 이어 간다
+        var firstSession = ask.SessionId;
+        var second = new RecordingObserver();
+        await ask.AskAsync(claude, dir, config,
+            AskPolicy.AllowedToolNames(AskMode.Sql, "aurum", tools.Select(t => t.Name)),
+            "방금 SQL 에서 날짜 기준으로 쓴 컬럼 이름만 한 단어로 답해줘",
+            AskMode.Sql, false, new AskSettings { Model = "sonnet", Effort = "low" }, second,
+            new CancellationTokenSource(TimeSpan.FromMinutes(2)).Token);
+        ask.Dispose();
+
+        Assert.DoesNotContain(second.Events, e => e.StartsWith("error:", StringComparison.Ordinal));
+        Assert.Contains(second.Events, e => e.StartsWith("delta:", StringComparison.Ordinal));
+        Assert.Contains(second.Events, e => e.Contains("study_dttm", StringComparison.Ordinal));
+        Assert.Equal(firstSession, ask.SessionId);
     }
 
     private static JsonObject Obj(params (string Name, string Type)[] props)
@@ -280,6 +433,8 @@ internal sealed class RecordingObserver : IAskObserver
     public List<string> Events { get; } = [];
 
     public void Text(string text) => Events.Add($"text:{text}");
+
+    public void TextDelta(string delta) => Events.Add($"delta:{delta}");
 
     public void ToolStarted(string tool, string inputJson) => Events.Add($"tool:{tool}:{inputJson}");
 

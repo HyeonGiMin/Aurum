@@ -7,7 +7,7 @@ namespace PrismOne.Db.Core.Ask;
 /// <summary>Ask 패널의 두 탭 — 탭마다 대화·Claude Code 세션·MCP 서버가 따로다.</summary>
 public enum AskMode
 {
-    /// <summary>"SQL 작성" 탭. 스키마만 보고 SQL 을 에디터에 넣는다. 실행은 사용자가 F9 로.</summary>
+    /// <summary>"SQL 작성" 탭. 스키마만 보고 SQL 을 써서 답에 보여 준다. 에디터에 넣기·실행은 사용자가.</summary>
     Sql,
 
     /// <summary>"데이터 질문" 탭. Claude 가 직접 실행하고 결과를 보고 답한다 (쓰기는 기존 승인 창을 거친다).</summary>
@@ -21,10 +21,13 @@ public enum AskMode
 /// </summary>
 public static class AskPolicy
 {
-    /// <summary>SQL 모드에서 허용하는 도구 — 읽기·검증·에디터에 넣기만. DB 에 문장을 보내지 않는다.</summary>
+    /// <summary>
+    /// SQL 모드에서 허용하는 도구 — 읽기·검증만. DB 에 문장을 보내지 않고 에디터도 건드리지 않는다
+    /// (SQL 은 답에 보여 주고, 사용자가 [넣기] 로 지금 탭의 커서 위치에 넣는다).
+    /// </summary>
     public static readonly IReadOnlySet<string> SqlModeTools = new HashSet<string>(StringComparer.Ordinal)
     {
-        "aurum_status", "list_tables", "describe_table", "validate_sql", "get_editor", "set_editor",
+        "aurum_status", "list_tables", "describe_table", "validate_sql", "get_editor",
     };
 
     /// <summary>결과 행이 들어 있는 도구.</summary>
@@ -59,8 +62,8 @@ public static class AskPolicy
         toolNames.Where(t => Allows(mode, t)).Select(t => $"mcp__{serverName}__{t}").ToList();
 
     public static McpToolResult NotAllowed(string tool) => McpToolResult.Error(
-        $"'{tool}' is not available in SQL mode. Put the SQL into the editor with set_editor; " +
-        "the user will run it (F9). If they want you to run it, tell them to ask in the '데이터 질문' tab.");
+        $"'{tool}' is not available in SQL mode. Reply with the SQL in a ```sql code block — the user " +
+        "inserts it into the editor and runs it (F9). If they want you to run it, tell them to ask in the '데이터 질문' tab.");
 
     /// <summary>
     /// 결과 행을 보내지 않는 설정이면 도구 결과에서 행을 지우고 컬럼·행 수만 남긴다.
@@ -105,8 +108,9 @@ public static class AskPolicy
     public static string TurnPreamble(AskMode mode, bool sendRows) => mode switch
     {
         AskMode.Sql =>
-            "[Mode: SQL only. Look up the schema, write the SQL, check it with validate_sql, and put it into " +
-            "the editor with set_editor. Do NOT run it — the user reviews and runs it with F9.]",
+            "[Mode: SQL only. Look up the schema, write the SQL, check it with validate_sql, and reply with it " +
+            "in a ```sql code block. Do NOT run it and do not touch the editor — the user inserts it at the " +
+            "cursor of their current tab and runs it with F9. get_editor without `tab` reads that current tab.]",
         _ => sendRows
             ? "[Mode: Agent. You may run queries and read result rows to answer.]"
             : "[Mode: Agent. You may run queries, but result values are withheld — you only see the columns and " +
