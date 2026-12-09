@@ -140,48 +140,52 @@ public partial class MainWindow
         McpInstructions,
         BuildMcpTools());
 
-    /// <summary>MCP 서버(Claude Code)와 Ask 패널이 같이 쓰는 도구 — 승인·감사·조작 중 표시가 똑같이 붙는다.</summary>
-    private McpTool[] BuildMcpTools() =>
+    /// <summary>
+    /// MCP 서버(Claude Code)와 Ask 패널이 같이 쓰는 도구 — 승인·감사·조작 중 표시가 똑같이 붙는다.
+    /// <paramref name="controlsUi"/> 가 false 면 "Claude 가 조작 중" 오버레이·입력 잠금 없이 돈다
+    /// (Ask "SQL 작성" 탭 — 읽기·검증만 하므로 사용자의 편집을 막을 이유가 없다).
+    /// </summary>
+    private McpTool[] BuildMcpTools(bool controlsUi = true) =>
         [
-            Tool("aurum_status",
+            Tool(controlsUi, "aurum_status",
                 "Connection and every query tab: number, title, connected session, db kind, executing, " +
                 "auto/manual commit, open transaction, status line, loaded rows, last error.",
                 Schema(),
                 McpStatus),
-            Tool("list_tables",
+            Tool(controlsUi, "list_tables",
                 "List tables/views of the connected database from Aurum's schema cache.",
                 Schema(
                     ("schema", "string", "only this schema", false),
                     ("filter", "string", "case-insensitive substring of the table name", false),
                     ("limit", "integer", $"max names to return (default {DefaultTableListLimit})", false)),
                 McpListTablesAsync),
-            Tool("describe_table",
+            Tool(controlsUi, "describe_table",
                 "Columns of one table: name, type, nullable, primary key, foreign key.",
                 Schema(("table", "string", "table name, optionally schema-qualified (schema.table)", true)),
                 McpDescribeTableAsync),
-            Tool("validate_sql",
+            Tool(controlsUi, "validate_sql",
                 "Check SQL for unknown tables/columns against the schema cache (the red squiggles in the editor). " +
                 "Does not execute anything and does not check syntax.",
                 Schema(("sql", "string", "SQL text", true)),
                 McpValidateSqlAsync),
-            Tool("get_editor",
+            Tool(controlsUi, "get_editor",
                 "Read the SQL text (and current selection) of a tab's editor.",
                 Schema(TabProperty()),
                 McpGetEditorAsync),
-            Tool("set_editor",
+            Tool(controlsUi, "set_editor",
                 "Put SQL into a tab's editor without running it, so the user can review it. Undoable with Ctrl+Z.",
                 Schema(
                     ("sql", "string", "SQL text", true),
                     ("mode", "string", "replace (default) | append | insert (at the caret)", false),
                     TabProperty()),
                 McpSetEditorAsync),
-            Tool("new_tab",
+            Tool(controlsUi, "new_tab",
                 "Open a new query tab on the shared session.",
                 Schema(
                     ("title", "string", "tab title", false),
                     ("sql", "string", "initial SQL", false)),
                 McpNewTabAsync),
-            Tool("run_query",
+            Tool(controlsUi, "run_query",
                 "Show the SQL in the editor and execute it (script: all statements in order). " +
                 "Plain SELECT runs immediately; anything else requires the user's approval. " +
                 "By default an approved write stays uncommitted (commit is a separate, approved step). " +
@@ -194,18 +198,18 @@ public partial class MainWindow
                     ("maxRows", "integer", $"rows to return (default {DefaultResultRows})", false),
                     TabProperty()),
                 McpRunQueryAsync),
-            Tool("get_results",
+            Tool(controlsUi, "get_results",
                 "Page through the result grid currently shown in a tab.",
                 Schema(
                     ("offset", "integer", "first row (0-based)", false),
                     ("limit", "integer", $"rows to return (default {DefaultResultRows})", false),
                     TabProperty()),
                 McpGetResultsAsync),
-            Tool("commit",
+            Tool(controlsUi, "commit",
                 "Commit the open transaction of a tab. The user must approve.",
                 Schema(TabProperty()),
                 McpCommitAsync),
-            Tool("rollback",
+            Tool(controlsUi, "rollback",
                 "Roll back the open transaction of a tab. The user must approve (it may discard the user's own work).",
                 Schema(TabProperty()),
                 McpRollbackAsync),
@@ -216,6 +220,7 @@ public partial class MainWindow
     /// 앞 호출이 <see cref="McpGateWait"/> 안에 안 끝나면 줄 세우지 않고 busy 로 돌려보낸다.
     /// </summary>
     private McpTool Tool(
+        bool controlsUi,
         string name,
         string description,
         JsonObject schema,
@@ -233,6 +238,11 @@ public partial class MainWindow
             {
                 return await Dispatcher.UIThread.InvokeAsync(async () =>
                 {
+                    if (!controlsUi)
+                    {
+                        StatusLabel.Text = $"Claude ▸ {name}";
+                        return await handler(args, ct);
+                    }
                     // 사용자가 [중지] 했으면 상태 조회만 허용 (Claude 가 왜 막혔는지 알 수 있게)
                     if (IsClaudePaused)
                     {

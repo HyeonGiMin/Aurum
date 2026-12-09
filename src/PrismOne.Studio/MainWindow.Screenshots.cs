@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using PrismOne.Db.Core;
 using PrismOne.Db.Core.Providers;
@@ -283,7 +284,10 @@ public partial class MainWindow
             await Task.Delay(500);
             SaveShot(this, AskShot("shot_ask_sql_empty.png"));
 
-            // (2) SQL 작성 탭 — 끝난 답 (실행 없이 에디터에 넣기까지)
+            // (1-1) Enter / Shift+Enter 가 진짜 키 경로(창 터널 → 입력창)로 도는지 — 결과는 ask_keys.txt
+            await CheckAskKeysAsync(AskShot("ask_keys.txt"));
+
+            // (2) SQL 작성 탭 — 끝난 답 (SQL 을 보여 주고, 넣기는 사용자가)
             var sqlTab = _askTabs[PrismOne.Db.Core.Ask.AskMode.Sql];
             var sqlTurn = StartAskTurn(sqlTab, "최근 7일 검사 건수를 날짜별, 모달리티별로 세는 SQL 써줘");
             var sqlObserver = new AskPanelObserver(sqlTurn);
@@ -293,15 +297,14 @@ public partial class MainWindow
                          ("list_tables", """{"filter":"study"}"""),
                          ("describe_table", """{"table":"prismone.study"}"""),
                          ("validate_sql", """{"sql":"select date(study_dttm) as day, modality, count(*) from study"}"""),
-                         ("set_editor", """{"sql":"select date(study_dttm) as day, modality, count(*) from study"}"""),
                      })
             {
                 sqlObserver.ToolStarted(tool, input);
                 sqlObserver.ToolFinished(tool, false, "");
             }
-            sqlObserver.Text("`study` 테이블에서 최근 7일을 날짜·모달리티별로 세는 SQL 을 **Claude 탭 에디터**에 넣었습니다.\n\n" +
+            sqlObserver.Text("`study` 테이블에서 최근 7일을 날짜·모달리티별로 세는 SQL 입니다.\n\n" +
                              $"```sql\n{shotSql}\n```\n\n" +
-                             "- `study_dttm` 기준으로 최근 7일만 봅니다\n- 확인한 뒤 **F9** 로 실행하세요");
+                             "- `study_dttm` 기준으로 최근 7일만 봅니다\n- **넣기** 로 지금 탭에 넣고 **F9** 로 실행하세요");
             sqlTurn.Finish();
             await Task.Delay(600);
             SaveShot(this, AskShot("shot_ask_sql.png"));
@@ -771,4 +774,55 @@ public partial class MainWindow
         bitmap.Render(window);
         bitmap.Save(path, new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
     }
+
+    /// <summary>
+    /// 스크린샷 하니스의 키 점검 — 입력창에 키를 일으켜 창의 단축키(터널)까지 거치게 한다.
+    /// Claude 조작을 잠시 중지해 두어 보내기가 Claude 를 부르지 않고 "중지된 상태" 안내로 끝난다.
+    /// </summary>
+    private async Task CheckAskKeysAsync(string reportPath)
+    {
+        var tab = _askTabs[PrismOne.Db.Core.Ask.AskMode.Sql];
+        var before = tab.Log.Children.Count;
+        var runningBefore = ActiveView?.IsExecuting == true;
+        _claudeControl.Pause();
+        try
+        {
+            AskInput.Focus();
+            await Task.Delay(150);
+            AskInput.Text = "첫 줄";
+            AskInput.CaretIndex = AskInput.Text.Length;
+
+            PressAskKey(Key.Enter, KeyModifiers.Shift);
+            var text = AskInput.Text ?? "";
+            var newline = text.Contains((char)10) || text.Contains((char)13);
+            var scriptRan = !runningBefore && ActiveView?.IsExecuting == true;
+
+            PressAskKey(Key.Enter, KeyModifiers.None);
+            await Task.Delay(150);
+            var sent = string.IsNullOrEmpty(AskInput.Text) && tab.Log.Children.Count > before;
+
+            System.IO.File.WriteAllLines(reportPath,
+            [
+                $"shift+enter inserts newline: {Pass(newline)}",
+                $"shift+enter does not run editor script: {Pass(!scriptRan)}",
+                $"enter sends question: {Pass(sent)}",
+            ]);
+            OnAskNewChat(this, new RoutedEventArgs());   // 점검 흔적을 지운다
+        }
+        finally
+        {
+            _claudeControl.Resume();
+        }
+
+        static string Pass(bool ok) => ok ? "PASS" : "FAIL";
+    }
+
+    private void PressAskKey(Key key, KeyModifiers modifiers) =>
+        AskInput.RaiseEvent(new KeyEventArgs
+        {
+            RoutedEvent = KeyDownEvent,
+            Key = key,
+            KeyModifiers = modifiers,
+            Source = AskInput,
+        });
 }

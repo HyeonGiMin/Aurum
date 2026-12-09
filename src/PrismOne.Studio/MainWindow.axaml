@@ -98,7 +98,8 @@
         <MenuItem Name="ExplorerMenuItem" Header="Database Explorer (왼쪽 스키마 트리)"
                   InputGesture="Alt+1" Click="OnMenuToggleExplorer"/>
         <MenuItem Name="BrowserMenuItem" Header="Object Browser" InputGesture="F8" Click="OnMenuToggleBrowser"/>
-        <MenuItem Name="AskMenuItem" Header="Ask Claude (자연어로 묻기)" InputGesture="Alt+2" Click="OnMenuToggleAsk"/>
+        <MenuItem Name="AskSqlMenuItem" Header="Ask Claude — SQL 작성" InputGesture="Alt+2" Click="OnMenuAskSql"/>
+        <MenuItem Name="AskDataMenuItem" Header="Ask Claude — 데이터 질문" InputGesture="Alt+3" Click="OnMenuAskData"/>
         <MenuItem Header="Toggle DataGrid/Text/Log View" InputGesture="F12" Click="OnMenuCycleResultView"/>
         <Separator/>
         <MenuItem Name="ThemeMenuItem" Header="Dark Mode" Click="OnMenuToggleTheme"/>
@@ -323,9 +324,20 @@
           </Canvas></Viewbox>
         </Button>
 
-        <Button Name="AskToggleButton" Classes="tool" Click="OnMenuToggleAsk"
-                ToolTip.Tip="Ask Claude — 자연어로 묻기 (Alt+2)">
-          <TextBlock Text="✦" FontSize="15" Foreground="#D97757" VerticalAlignment="Center"/>
+        <!-- Ask Claude: 탭마다 단추가 따로 — 누르면 그 탭으로 바로 열린다 (다시 누르면 닫힘) -->
+        <Button Name="AskSqlButton" Classes="tool" Click="OnMenuAskSql"
+                ToolTip.Tip="SQL 작성 — Claude 가 SQL 을 써서 보여 줍니다. 실행·에디터 조작 없음 (Alt+2)">
+          <StackPanel Orientation="Horizontal" Spacing="4">
+            <TextBlock Text="✦" FontSize="14" Foreground="#D97757" VerticalAlignment="Center"/>
+            <TextBlock Text="SQL" FontSize="11.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
+          </StackPanel>
+        </Button>
+        <Button Name="AskDataButton" Classes="tool" Click="OnMenuAskData"
+                ToolTip.Tip="데이터 질문 — Claude 가 쿼리를 직접 실행해 답합니다. 쓰기는 승인 창 (Alt+3)">
+          <StackPanel Orientation="Horizontal" Spacing="4">
+            <TextBlock Text="✦" FontSize="14" Foreground="#D97757" VerticalAlignment="Center"/>
+            <TextBlock Text="Agent" FontSize="11.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
+          </StackPanel>
         </Button>
 
         <Button Name="ConnectButton" Classes="tool" Click="OnMenuConnect" ToolTip.Tip="Logon… (Ctrl+L)">
@@ -441,17 +453,52 @@
       <GridSplitter Name="ExplorerSplitter" Grid.Column="1" IsVisible="False"
                     Background="{DynamicResource ChromeBorderBrush}" ResizeDirection="Columns"/>
 
-      <Grid Grid.Column="2">
-        <TabControl Name="QueryTabs" SelectionChanged="OnTabSelectionChanged" Padding="0"/>
-        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,3,4,0">
-          <Button Name="TabListButton" Classes="tool"
-                  Content="▾" FontSize="11" Padding="7,3"
-                  Click="OnTabListClick" ToolTip.Tip="Tab List"/>
-          <Button Name="CloseTabButton" Classes="tool"
-                  Content="✕" FontSize="11" Padding="7,3"
-                  Click="OnMenuCloseTab" ToolTip.Tip="Close Tab (Ctrl+W)"/>
-        </StackPanel>
-      </Grid>
+      <!-- 탭줄: [탭 ✕][탭 ✕] [+] ……… [⋯]  — 단추 클릭은 OnQueryTabsButtonClick (MainWindow.Explorer.cs) -->
+      <TabControl Name="QueryTabs" Grid.Column="2" SelectionChanged="OnTabSelectionChanged" Padding="0">
+        <TabControl.ItemsPanel>
+          <ItemsPanelTemplate>
+            <StackPanel Orientation="Horizontal"/>
+          </ItemsPanelTemplate>
+        </TabControl.ItemsPanel>
+        <TabControl.Template>
+          <ControlTemplate TargetType="TabControl">
+            <DockPanel Background="{TemplateBinding Background}">
+              <Border DockPanel.Dock="Top" BorderThickness="0,0,0,1"
+                      BorderBrush="{DynamicResource ChromeBorderBrush}">
+              <DockPanel>
+                <Button DockPanel.Dock="Right" Classes="tool tabStripMore" Content="⋯"
+                        FontSize="13" Padding="8,1" Margin="0,0,4,0" VerticalAlignment="Center"
+                        ToolTip.Tip="탭 목록 · 탭 닫기"/>
+                <ScrollViewer HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled">
+                  <StackPanel Orientation="Horizontal">
+                    <ItemsPresenter Name="PART_ItemsPresenter" ItemsPanel="{TemplateBinding ItemsPanel}"/>
+                    <Button Classes="tool tabStripAdd" Content="+" FontSize="15" Padding="8,0"
+                            Margin="4,0" VerticalAlignment="Center"
+                            ToolTip.Tip="New Query Tab (Ctrl+T)"/>
+                  </StackPanel>
+                </ScrollViewer>
+              </DockPanel>
+              </Border>
+              <ContentPresenter Name="PART_SelectedContentHost" Margin="{TemplateBinding Padding}"
+                                Content="{TemplateBinding SelectedContent}"
+                                ContentTemplate="{TemplateBinding SelectedContentTemplate}"/>
+            </DockPanel>
+          </ControlTemplate>
+        </TabControl.Template>
+        <TabControl.Styles>
+          <!-- 탭 이름 옆 닫기 단추 — Header 는 문자열 그대로 둔다 (제목으로 여기저기서 읽는다) -->
+          <Style Selector="TabItem">
+            <Setter Property="HeaderTemplate">
+              <DataTemplate x:DataType="x:String">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <TextBlock Text="{Binding}" VerticalAlignment="Center"/>
+                  <Button Classes="tabClose" Content="✕" ToolTip.Tip="Close Tab (Ctrl+W)"/>
+                </StackPanel>
+              </DataTemplate>
+            </Setter>
+          </Style>
+        </TabControl.Styles>
+      </TabControl>
 
       <GridSplitter Name="BrowserSplitter" Grid.Column="3" IsVisible="False"
                     Background="{DynamicResource ChromeBorderBrush}" ResizeDirection="Columns"/>
@@ -847,12 +894,15 @@
             <Setter Property="Background" Value="#22808080"/>
             <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
           </Style>
+          <!-- 주 동작(넣기 · 실행): 옅은 강조색 바탕으로 복사보다 먼저 눈에 띄게 -->
           <Style Selector="Button.askMini.primary">
             <Setter Property="Foreground" Value="{DynamicResource AskAccentTextBrush}"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Background" Value="#1AD97757"/>
+            <Setter Property="Margin" Value="3,0,0,0"/>
           </Style>
           <Style Selector="Button.askMini.primary:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="#22D97757"/>
+            <Setter Property="Background" Value="#33D97757"/>
             <Setter Property="Foreground" Value="{DynamicResource AskAccentTextBrush}"/>
           </Style>
           <!-- 작업 단계: 상태 줄(알약) + 타임라인 -->
@@ -981,15 +1031,19 @@
           <Border DockPanel.Dock="Top" BorderThickness="0,0,0,1"
                   BorderBrush="{DynamicResource ChromeBorderBrush}">
             <StackPanel>
-              <Grid ColumnDefinitions="*,Auto,Auto" Margin="14,9,7,3">
+              <Grid ColumnDefinitions="*,Auto,Auto,Auto" Margin="14,9,7,3">
                 <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
                   <TextBlock Text="✦" Foreground="#D97757" FontSize="15" VerticalAlignment="Center"/>
                   <TextBlock Text="Ask Claude" FontSize="13.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                  <TextBlock Name="AskModelLabel" Classes="askMuted" FontSize="10.5" VerticalAlignment="Center"
+                             Margin="1,1,0,0" ToolTip.Tip="모델 · 생각 깊이 (⚙ 에서 바꿉니다)"/>
                 </StackPanel>
                 <Button Grid.Column="1" Name="AskNewChatButton" Classes="askIcon" Content="＋ 새 대화"
                         Click="OnAskNewChat" ToolTip.Tip="이 탭의 대화를 지우고 새로 시작합니다"/>
-                <Button Grid.Column="2" Classes="askIcon" Content="✕"
-                        Click="OnMenuToggleAsk" ToolTip.Tip="닫기 (Alt+2)"/>
+                <Button Grid.Column="2" Classes="askIcon" Content="⚙" FontSize="13"
+                        Click="OnAskSettingsClick" ToolTip.Tip="모델 · 생각 깊이 · Claude Code 로그인"/>
+                <Button Grid.Column="3" Classes="askIcon" Content="✕"
+                        Click="OnMenuToggleAsk" ToolTip.Tip="닫기"/>
               </Grid>
               <StackPanel Name="AskTabStrip" Orientation="Horizontal" Spacing="20" Margin="14,0,14,0"/>
             </StackPanel>
@@ -1012,8 +1066,7 @@
             <Border Name="AskInputBox" Classes="askInputBox">
               <StackPanel>
                 <TextBox Name="AskInput" Classes="askInput" AcceptsReturn="True" TextWrapping="Wrap"
-                         MinHeight="40" MaxHeight="170" VerticalContentAlignment="Top"
-                         KeyDown="OnAskInputKeyDown"/>
+                         MinHeight="40" MaxHeight="170" VerticalContentAlignment="Top"/>
                 <Grid ColumnDefinitions="*,Auto" Margin="6,0,0,0">
                   <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <ToggleButton Name="AskSendRows" Classes="askSwitch" Content="결과 값 공유"
