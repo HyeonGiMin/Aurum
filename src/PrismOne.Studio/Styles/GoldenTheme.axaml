@@ -404,5 +404,7 @@
     <Setter Property="FontSize" Value="11.5"/>
     <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
     <Setter Property="VerticalAlignment" Value="Center"/>
+    <!-- 좁은 창: 칸을 넘는 글은 옆 칸을 덮지 말고 … 로 줄인다 -->
+    <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
   </Style>
 </Styles>

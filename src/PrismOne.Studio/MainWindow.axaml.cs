@@ -76,6 +76,7 @@ public partial class MainWindow : Window
         ShowCombo.SelectedIndex = 0;
         AddHandler(KeyDownEvent, OnWindowKeyDown, RoutingStrategies.Tunnel);
         HookClaudeControl();   // Claude(MCP) 조작 중 표시·입력 잠금
+        HookStatusBarFit();    // 좁은 창에서 상태바 칸 숨기기 (MainWindow.StatusBar.cs)
         Closed += async (_, _) =>
         {
             // 띄워 둔 claude 부터 동기로 끈다 — 아래 await 사이에 프로세스가 끝나 버려도 claude 가 남아 돌지 않게
