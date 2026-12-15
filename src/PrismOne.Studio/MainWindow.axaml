@@ -144,7 +144,8 @@
     <Border DockPanel.Dock="Top" Padding="8,4" BorderThickness="0,1,0,1"
             BorderBrush="{DynamicResource ChromeBorderBrush}"
             Background="{DynamicResource ChromeBgBrush}">
-      <StackPanel Orientation="Horizontal" Spacing="2">
+      <!-- 창 폭이 모자라면 다음 줄로 흐른다 (StackPanel 이면 오른쪽 단추가 잘려 보임) -->
+      <WrapPanel Orientation="Horizontal" ItemSpacing="2" LineSpacing="2">
 
         <Button Name="NewTabButton" Classes="tool" Click="OnMenuNewTab" ToolTip.Tip="New Query Tab (Ctrl+T)">
           <Viewbox Width="17" Height="17"><Canvas Width="24" Height="24">
@@ -371,7 +372,7 @@
           </Canvas></Viewbox>
         </Button>
 
-      </StackPanel>
+      </WrapPanel>
     </Border>
 
     <!-- 상태바: [그리드 아이콘] message | Ln : Col | Fetched N records | Script: Xs -->
@@ -379,10 +380,13 @@
             BorderBrush="{DynamicResource ChromeBorderBrush}"
             Background="{DynamicResource ChromeBgBrush}">
       <!-- Golden 상태바 구성: 메시지 | Modified | Selected N records | 커서 | Fetched | Script -->
-      <Grid ColumnDefinitions="*,76,150,88,196,124" Height="24">
-        <StackPanel Grid.Column="0" Orientation="Horizontal" Margin="8,0" Spacing="8">
+      <!-- 창이 좁으면 MainWindow.StatusBar.cs 가 덜 중요한 칸부터 숨긴다 -->
+      <Grid Name="StatusGrid" ColumnDefinitions="*,76,150,88,196,124" Height="24">
+        <!-- DockPanel: 메시지가 남은 폭만 쓰고 … 로 줄어든다 (StackPanel 이면 옆 칸 위로 넘쳐 겹침) -->
+        <DockPanel Grid.Column="0" Margin="8,0" ClipToBounds="True">
           <!-- 접속 상태 pill: 미접속이면 빨강, 접속되면 초록 -->
-          <Border Name="ConnPill" Background="#F3D6D6" BorderBrush="#D89A9A" BorderThickness="1"
+          <Border Name="ConnPill" DockPanel.Dock="Left" Margin="0,0,8,0"
+                  Background="#F3D6D6" BorderBrush="#D89A9A" BorderThickness="1"
                   CornerRadius="9" Padding="8,1" VerticalAlignment="Center">
             <StackPanel Orientation="Horizontal" Spacing="5">
               <Ellipse Name="ConnDot" Width="8" Height="8" Fill="#C0392B" VerticalAlignment="Center"/>
@@ -390,12 +394,13 @@
             </StackPanel>
           </Border>
           <!-- PRISMONE 스키마 버전 (schema_version 조회 전용 — 패치 적용은 iapdb CLI 의 몫) -->
-          <Border Name="SchemaPill" Background="#DDE7F3" BorderBrush="#9AB4D8" BorderThickness="1"
+          <Border Name="SchemaPill" DockPanel.Dock="Left" Margin="0,0,8,0"
+                  Background="#DDE7F3" BorderBrush="#9AB4D8" BorderThickness="1"
                   CornerRadius="9" Padding="8,1" VerticalAlignment="Center" IsVisible="False">
             <TextBlock Name="SchemaText" Text="" FontSize="11.5" Foreground="#1F4E79"/>
           </Border>
           <TextBlock Name="StatusLabel" Classes="status" Text="Ready"/>
-        </StackPanel>
+        </DockPanel>
         <Border Grid.Column="1" BorderBrush="{DynamicResource ChromeBorderBrush}" BorderThickness="1,0,0,0">
           <TextBlock Name="ModifiedLabel" Classes="status" Text="" HorizontalAlignment="Center"
                      ToolTip.Tip="에디터 내용이 마지막 저장 이후 바뀌었습니다"/>

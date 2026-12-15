@@ -131,7 +131,7 @@
     <Border Grid.Row="1" Name="EditBar" IsVisible="False" Padding="6,3"
             Background="{DynamicResource ChromeBgBrush}"
             BorderBrush="{DynamicResource ChromeBorderBrush}" BorderThickness="0,0,0,1">
-      <StackPanel Orientation="Horizontal" Spacing="2">
+      <WrapPanel Orientation="Horizontal" ItemSpacing="2" LineSpacing="2">
         <Button Classes="tool" Click="OnEditNavFirst" ToolTip.Tip="First record">
           <Viewbox Width="15" Height="15"><Canvas Width="24" Height="24">
             <Path Data="M13,5 L6,12 L13,19 M20,5 L13,12 L20,19" Stroke="{DynamicResource FloppyBlueBrush}"
@@ -210,7 +210,7 @@
         <Border Width="1" Height="16" Background="{DynamicResource SeparatorBrush}" Margin="6,0"/>
 
         <TextBlock Name="EditBarLabel" VerticalAlignment="Center" FontSize="12" Margin="4,0,0,0"/>
-      </StackPanel>
+      </WrapPanel>
     </Border>
 
     <Panel Grid.Row="2" Name="ResultBody">
