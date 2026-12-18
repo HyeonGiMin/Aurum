@@ -859,21 +859,6 @@
             <Setter Property="Background" Value="#1FD97757"/>
             <Setter Property="HorizontalAlignment" Value="Center"/>
           </Style>
-          <Style Selector="Button.askExample">
-            <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="BorderBrush" Value="{DynamicResource HeaderBorderBrush}"/>
-            <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="CornerRadius" Value="10"/>
-            <Setter Property="Padding" Value="12,9"/>
-            <Setter Property="FontSize" Value="12"/>
-            <Setter Property="HorizontalAlignment" Value="Stretch"/>
-            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
-            <Setter Property="Cursor" Value="Hand"/>
-          </Style>
-          <Style Selector="Button.askExample:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="#14D97757"/>
-            <Setter Property="BorderBrush" Value="#D97757"/>
-          </Style>
 
           <!-- 대화: 내 질문 말풍선 -->
           <Style Selector="Border.askUser">
