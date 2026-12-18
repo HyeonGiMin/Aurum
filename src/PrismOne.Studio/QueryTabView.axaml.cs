@@ -222,6 +222,8 @@ public partial class QueryTabView : UserControl
         }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         // 셀 더블클릭 → 전문 상세 창 (jsonb 는 pretty-print)
         ResultGrid.DoubleTapped += OnCellDoubleTapped;
+        // Ctrl+C 는 셀 하나, Ctrl+Shift+C 는 행+헤더, 우클릭 메뉴 (QueryTabView.Copy.cs)
+        HookGridCopy();
         // 헤더 정렬을 기억해 Run and Edit 로 넘어가도 유지한다
         ResultGrid.Sorting += OnGridSorting;
         // 맨 왼쪽 순번을 그리기 직전에 화면 위치로 매긴다 (정렬해도 1,2,3… 유지)
