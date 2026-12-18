@@ -180,7 +180,7 @@ public partial class MainWindow
         if (entry.Content is Panel entryContent)
             entryContent.Children.Add(tab.BusyDot);
 
-        // 빈 화면: 이 탭이 무엇을 하는지 + 눌러서 바로 보내는 예시
+        // 빈 화면: 이 탭이 무엇을 하는지
         tab.Empty.Children.Add(new Border
         {
             Classes = { "askHero" },
@@ -210,25 +210,6 @@ public partial class MainWindow
             TextAlignment = TextAlignment.Center,
             TextWrapping = TextWrapping.Wrap,
         });
-        var examples = new StackPanel { Spacing = 7, Margin = new Thickness(0, 14, 0, 0) };
-        foreach (var question in tab.Info.Examples)
-        {
-            var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
-            row.Children.Add(new TextBlock { Text = question, TextWrapping = TextWrapping.Wrap });
-            var arrow = new TextBlock
-            {
-                Classes = { "askMuted" },
-                Text = "↗",
-                Margin = new Thickness(8, 0, 0, 0),
-                VerticalAlignment = VerticalAlignment.Center,
-            };
-            Grid.SetColumn(arrow, 1);
-            row.Children.Add(arrow);
-            var chip = new Button { Classes = { "askExample" }, Content = row };
-            chip.Click += (_, _) => SendAsk(question);
-            examples.Children.Add(chip);
-        }
-        tab.Empty.Children.Add(examples);
 
         tab.Scroll.Content = tab.Log;
         tab.Scroll.ScrollChanged += (_, args) =>
@@ -563,7 +544,7 @@ public partial class MainWindow
 
     /// <summary>
     /// 보고 있는 탭에서 질문을 보낸다. <paramref name="question"/> 을 주면 입력 상자 대신 그 글을 보낸다
-    /// (예시 질문 · 다시 시도).
+    /// (다시 시도).
     /// </summary>
     private async void SendAsk(string? question = null)
     {

@@ -252,16 +252,13 @@ public class AskSettingsTests : IDisposable
 public class AskTabsTests
 {
     [Fact]
-    public void Tabs_AreSqlThenData_EachWithItsOwnTextAndExamples()
+    public void Tabs_AreSqlThenData_EachWithItsOwnText()
     {
         Assert.Equal([AskMode.Sql, AskMode.Agent], AskTabs.All.Select(t => t.Mode));
         Assert.Same(AskTabs.Data, AskTabs.For(AskMode.Agent));
         Assert.Same(AskTabs.Sql, AskTabs.For(AskMode.Sql));
         Assert.Equal("SQL 작성", AskTabs.Sql.Title);
         Assert.Equal("데이터 질문", AskTabs.Data.Title);
-        Assert.NotEmpty(AskTabs.Sql.Examples);
-        Assert.NotEmpty(AskTabs.Data.Examples);
-        Assert.Empty(AskTabs.Sql.Examples.Intersect(AskTabs.Data.Examples));
     }
 
     [Fact]

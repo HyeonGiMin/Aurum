@@ -3,7 +3,7 @@ using System.Text.Json.Nodes;
 namespace PrismOne.Db.Core.Ask;
 
 /// <summary>
-/// Ask 패널 탭 하나의 글 — 탭 이름·빈 화면 안내·예시 질문. 탭은 <see cref="AskMode"/> 하나에 묶인다.
+/// Ask 패널 탭 하나의 글 — 탭 이름·빈 화면 안내. 탭은 <see cref="AskMode"/> 하나에 묶인다.
 /// </summary>
 public sealed record AskTabInfo(
     AskMode Mode,
@@ -11,8 +11,7 @@ public sealed record AskTabInfo(
     string ToolTip,
     string EmptyTitle,
     string EmptyText,
-    string Placeholder,
-    IReadOnlyList<string> Examples);
+    string Placeholder);
 
 public static class AskTabs
 {
@@ -22,12 +21,7 @@ public static class AskTabs
         "SQL 을 써서 보여 줍니다. [넣기] 로 지금 탭의 커서 위치에 넣고, 실행은 직접 F9.",
         "어떤 SQL 이 필요한가요?",
         "테이블 구조를 보고 SQL 을 써 드립니다.\n[넣기] 로 지금 탭의 커서 위치에 넣고, 확인한 뒤 F9 로 돌리세요.",
-        "필요한 SQL 을 말로 설명해 보세요…",
-        [
-            "최근 7일 데이터 건수를 날짜별로 세는 SQL 써줘",
-            "지금 에디터에 있는 SQL 이 뭘 하는지 설명해줘",
-            "에디터의 SQL 을 더 읽기 쉽게 다듬어줘",
-        ]);
+        "필요한 SQL 을 말로 설명해 보세요…");
 
     public static readonly AskTabInfo Data = new(
         AskMode.Agent,
@@ -35,12 +29,7 @@ public static class AskTabs
         "Claude 가 직접 쿼리를 실행하고 결과를 보고 답합니다. 쓰기는 승인 창을 거칩니다.",
         "데이터에 대해 물어보세요",
         "Claude 가 쿼리를 직접 실행해 답을 찾습니다.\n데이터를 바꾸는 문장은 매번 승인 창을 거칩니다.",
-        "데이터에 대해 물어보세요…",
-        [
-            "어떤 테이블들이 있는지 간단히 설명해줘",
-            "최근 7일 데이터 건수를 날짜별로 보여줘",
-            "가장 큰 테이블 5개와 행 수를 알려줘",
-        ]);
+        "데이터에 대해 물어보세요…");
 
     /// <summary>화면에 놓이는 순서.</summary>
     public static readonly IReadOnlyList<AskTabInfo> All = [Sql, Data];
